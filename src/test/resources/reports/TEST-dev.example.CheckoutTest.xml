@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="dev.example.CheckoutTest" tests="4" failures="1" errors="1" skipped="1" time="1.523">
+  <properties>
+    <property name="java.version" value="21"/>
+  </properties>
+  <testcase name="appliesDiscountCode" classname="dev.example.CheckoutTest" time="0.012"/>
+  <testcase name="chargesCardOnce" classname="dev.example.CheckoutTest" time="1.204">
+    <failure message="expected: &lt;1&gt; but was: &lt;2&gt;" type="org.opentest4j.AssertionFailedError">org.opentest4j.AssertionFailedError: expected: &lt;1&gt; but was: &lt;2&gt;
+	at dev.example.CheckoutTest.chargesCardOnce(CheckoutTest.java:42)</failure>
+    <system-out><![CDATA[charging card 4242]]></system-out>
+  </testcase>
+  <testcase name="loadsCart" classname="dev.example.CheckoutTest" time="0.301">
+    <error message="Connection refused" type="java.net.ConnectException"/>
+  </testcase>
+  <testcase name="shipsInternationally" classname="dev.example.CheckoutTest" time="0">
+    <skipped message="not supported yet"/>
+  </testcase>
+</testsuite>

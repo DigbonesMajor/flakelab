@@ -1,0 +1,12 @@
+spring:
+  application:
+    name: flakelab
+  datasource:
+    url: jdbc:postgresql://localhost:5432/flakelab
+    username: flakelab
+    password: flakelab
+  servlet:
+    multipart:
+      # a big Maven build can produce a few hundred TEST-*.xml files per run
+      max-file-size: 20MB
+      max-request-size: 200MB
