@@ -16,15 +16,6 @@ import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.multipart.MultipartFile;
 
-/**
- * CI posts every JUnit XML file from one run in a single multipart request:
- *
- * <pre>
- * curl -F repo=acme/payments -F commit=$GIT_SHA -F runId=$CI_JOB_ID \
- *      $(for f in target/surefire-reports/TEST-*.xml; do echo -F reports=@$f; done) \
- *      http://localhost:8080/api/runs
- * </pre>
- */
 @RestController
 public class RunUploadController {
 
