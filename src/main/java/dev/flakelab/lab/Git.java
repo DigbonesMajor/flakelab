@@ -1,9 +1,6 @@
 package dev.flakelab.lab;
 
-import static java.util.concurrent.TimeUnit.MILLISECONDS;
-
 import java.io.IOException;
-import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.ArrayList;
@@ -22,37 +19,22 @@ final class Git {
     command.add("git");
     command.addAll(List.of(args));
 
-    Path output = null;
+    Subprocess.Result result;
     try {
-      // a file rather than a pipe, so a git that hangs can't also block us reading its output
-      output = Files.createTempFile("git-", ".log");
-      ProcessBuilder builder =
-          new ProcessBuilder(command)
-              .directory(dir.toFile())
-              .redirectErrorStream(true)
-              .redirectOutput(output.toFile());
-      builder.environment().put("GIT_TERMINAL_PROMPT", "0");
-      Process process = builder.start();
-
-      if (!process.waitFor(timeout.toMillis(), MILLISECONDS)) {
-        process.descendants().forEach(ProcessHandle::destroyForcibly);
-        process.destroyForcibly();
-        throw new CheckoutFailedException("git " + args[0] + " timed out after " + timeout);
-      }
-      String log = Files.readString(output).strip();
-      if (process.exitValue() != 0) {
-        throw new CheckoutFailedException("git " + args[0] + " failed: " + log);
-      }
-      return log;
+      result = Subprocess.run(dir, command, timeout);
     } catch (IOException e) {
       throw new CheckoutFailedException("Could not run git " + args[0], e);
     } catch (InterruptedException e) {
       Thread.currentThread().interrupt();
       throw new CheckoutFailedException("Interrupted while running git " + args[0], e);
-    } finally {
-      if (output != null) {
-        output.toFile().delete();
-      }
     }
+
+    if (result.timedOut()) {
+      throw new CheckoutFailedException("git " + args[0] + " timed out after " + timeout);
+    }
+    if (!result.succeeded()) {
+      throw new CheckoutFailedException("git " + args[0] + " failed: " + result.output().strip());
+    }
+    return result.output().strip();
   }
 }
