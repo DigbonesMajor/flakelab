@@ -15,3 +15,4 @@ flakelab:
   lab:
     workspace-root: ${java.io.tmpdir}/flakelab
     git-timeout: 5m
+    test-timeout: 10m

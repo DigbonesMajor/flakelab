@@ -1,0 +1,99 @@
+package dev.flakelab.lab;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+import dev.flakelab.ingest.JunitReportParser;
+import java.nio.file.Path;
+import java.time.Duration;
+import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+import org.springframework.util.FileSystemUtils;
+
+class MavenTestRunnerTest {
+
+  private static final String SAMPLE_TEST = "dev.example.SampleTest";
+
+  @TempDir static Path projectDir;
+
+  private static Workspace workspace;
+
+  private final MavenTestRunner runner = runnerWithTimeout(Duration.ofMinutes(2));
+
+  @BeforeAll
+  static void copySampleProject() throws Exception {
+    FileSystemUtils.copyRecursively(Path.of("src/test/resources/sample-project"), projectDir);
+    workspace = new Workspace(projectDir, "0".repeat(40));
+  }
+
+  @Test
+  void passingTest() {
+    TestOutcome outcome = runner.run(workspace, new TestCase(SAMPLE_TEST, "passes"));
+
+    assertThat(outcome.status()).isEqualTo(TestOutcome.Status.PASSED);
+    assertThat(outcome.failureMessage()).isNull();
+  }
+
+  @Test
+  void failingAssertion() {
+    TestOutcome outcome = runner.run(workspace, new TestCase(SAMPLE_TEST, "fails"));
+
+    assertThat(outcome.status()).isEqualTo(TestOutcome.Status.FAILED);
+    assertThat(outcome.failureMessage()).contains("expected: <3> but was: <2>");
+  }
+
+  @Test
+  void projectsOwnRerunSettingCannotHideAFailure() {
+    TestOutcome outcome = runner.run(workspace, new TestCase(SAMPLE_TEST, "failsOnlyTheFirstTime"));
+
+    assertThat(outcome.status()).isEqualTo(TestOutcome.Status.FAILED);
+    assertThat(outcome.failureMessage()).contains("retried");
+  }
+
+  @Test
+  void unexpectedExceptionIsAnError() {
+    TestOutcome outcome = runner.run(workspace, new TestCase(SAMPLE_TEST, "throwsException"));
+
+    assertThat(outcome.status()).isEqualTo(TestOutcome.Status.ERROR);
+    assertThat(outcome.failureMessage()).isEqualTo("boom");
+  }
+
+  @Test
+  void hangingTestTimesOut() {
+    runner.run(workspace, new TestCase(SAMPLE_TEST, "passes"));
+
+    TestOutcome outcome =
+        runnerWithTimeout(Duration.ofSeconds(10))
+            .run(workspace, new TestCase(SAMPLE_TEST, "hangs"));
+
+    assertThat(outcome.status()).isEqualTo(TestOutcome.Status.TIMED_OUT);
+  }
+
+  @Test
+  void testThatDoesNotExistIsNotAnOutcome() {
+    assertThatThrownBy(() -> runner.run(workspace, new TestCase(SAMPLE_TEST, "noSuchTest")))
+        .isInstanceOf(TestRunFailedException.class)
+        .hasMessageContaining("did not run");
+  }
+
+  @Test
+  void disabledTestCannotBeRerun() {
+    assertThatThrownBy(() -> runner.run(workspace, new TestCase(SAMPLE_TEST, "disabled")))
+        .isInstanceOf(TestRunFailedException.class)
+        .hasMessageContaining("skipped");
+  }
+
+  @Test
+  void refusesSurefirePatternSyntaxInNames() {
+    assertThatThrownBy(() -> new TestCase("dev.example.*", "passes"))
+        .isInstanceOf(IllegalArgumentException.class);
+    assertThatThrownBy(() -> new TestCase(SAMPLE_TEST, "passes,fails"))
+        .isInstanceOf(IllegalArgumentException.class);
+  }
+
+  private static MavenTestRunner runnerWithTimeout(Duration timeout) {
+    return new MavenTestRunner(
+        new JunitReportParser(), new LabProperties(Path.of("unused"), Duration.ZERO, timeout));
+  }
+}

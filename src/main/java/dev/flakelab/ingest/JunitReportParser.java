@@ -55,9 +55,9 @@ public class JunitReportParser {
     Duration duration = parseSeconds(xml.getAttributeValue(null, "time"));
 
     TestStatus status = TestStatus.PASSED;
+    TestStatus failedFirst = null;
     String failureMessage = null;
 
-    // Surefire's flakyFailure/rerunFailure children are ignored for now: we want the final outcome.
     int depth = 1;
     while (depth > 0) {
       int event = xml.next();
@@ -73,6 +73,8 @@ public class JunitReportParser {
             failureMessage = xml.getAttributeValue(null, "message");
           }
           case "skipped" -> status = TestStatus.SKIPPED;
+          case "flakyFailure" -> failedFirst = TestStatus.FAILED;
+          case "flakyError" -> failedFirst = TestStatus.ERROR;
           default -> {}
         }
       } else if (event == XMLStreamConstants.END_ELEMENT) {
@@ -80,7 +82,8 @@ public class JunitReportParser {
       }
     }
 
-    return new ReportedTest(className, name, status, duration, failureMessage);
+    TestStatus firstAttempt = failedFirst != null ? failedFirst : status;
+    return new ReportedTest(className, name, status, firstAttempt, duration, failureMessage);
   }
 
   private static Duration parseSeconds(String time) {

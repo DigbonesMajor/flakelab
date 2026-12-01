@@ -54,6 +54,27 @@ class JunitReportParserTest {
   }
 
   @Test
+  void keepsTheFirstAttemptWhenSurefireRetriedAFailure() {
+    String xml =
+        """
+        <testsuite>
+          <testcase classname="A" name="retried" time="0.1">
+            <flakyFailure message="expected: &lt;1&gt; but was: &lt;2&gt;" type="AssertionFailedError"/>
+          </testcase>
+          <testcase classname="A" name="clean" time="0.1"/>
+        </testsuite>
+        """;
+
+    List<ReportedTest> tests = parser.parse(stream(xml));
+
+    assertThat(tests)
+        .extracting(ReportedTest::status, ReportedTest::firstAttempt)
+        .containsExactly(
+            tuple(TestStatus.PASSED, TestStatus.FAILED),
+            tuple(TestStatus.PASSED, TestStatus.PASSED));
+  }
+
+  @Test
   void refusesExternalEntities() {
     String xml =
         """
