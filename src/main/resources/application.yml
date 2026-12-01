@@ -17,4 +17,5 @@ flakelab:
     git-timeout: 5m
     test-timeout: 10m
     isolation-runs: 20
+    shuffled-runs: 20
     experiment-time-limit: 30m

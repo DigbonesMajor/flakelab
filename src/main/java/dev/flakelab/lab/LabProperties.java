@@ -10,4 +10,5 @@ public record LabProperties(
     Duration gitTimeout,
     Duration testTimeout,
     int isolationRuns,
+    int shuffledRuns,
     Duration experimentTimeLimit) {}
