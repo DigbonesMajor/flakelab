@@ -94,6 +94,7 @@ class MavenTestRunnerTest {
 
   private static MavenTestRunner runnerWithTimeout(Duration timeout) {
     return new MavenTestRunner(
-        new JunitReportParser(), new LabProperties(Path.of("unused"), Duration.ZERO, timeout));
+        new JunitReportParser(),
+        new LabProperties(Path.of("unused"), Duration.ZERO, timeout, 1, Duration.ZERO));
   }
 }
