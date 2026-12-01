@@ -16,3 +16,5 @@ flakelab:
     workspace-root: ${java.io.tmpdir}/flakelab
     git-timeout: 5m
     test-timeout: 10m
+    isolation-runs: 20
+    experiment-time-limit: 30m
