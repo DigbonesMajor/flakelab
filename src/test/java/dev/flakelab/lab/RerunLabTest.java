@@ -7,6 +7,7 @@ import java.nio.file.Path;
 import java.time.Duration;
 import java.util.List;
 import java.util.Map;
+import java.util.Random;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -14,7 +15,6 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
 import org.springframework.jdbc.core.simple.JdbcClient;
-import org.springframework.util.FileSystemUtils;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.postgresql.PostgreSQLContainer;
@@ -39,15 +39,8 @@ class RerunLabTest {
 
   @BeforeAll
   static void commitSampleProject() throws Exception {
-    Git git = new Git(Duration.ofSeconds(30));
-    FileSystemUtils.copyRecursively(Path.of("src/test/resources/sample-project"), upstream);
-    git.run(upstream, "init", "--quiet");
-    git.run(upstream, "config", "user.name", "test");
-    git.run(upstream, "config", "user.email", "test@example.com");
-    git.run(upstream, "add", ".");
-    git.run(upstream, "commit", "--quiet", "-m", "sample project");
+    commitSha = SampleRepo.createIn(upstream);
     repoUrl = upstream.toUri().toString();
-    commitSha = git.run(upstream, "rev-parse", "HEAD");
   }
 
   @Test
@@ -114,7 +107,7 @@ class RerunLabTest {
       @Autowired GitCheckout checkout, @Autowired MavenTestRunner runner) {
     LabProperties noTimeLeft =
         new LabProperties(Path.of("unused"), Duration.ZERO, Duration.ZERO, 3, 3, Duration.ZERO);
-    RerunLab rushed = new RerunLab(checkout, runner, store, noTimeLeft);
+    RerunLab rushed = new RerunLab(checkout, runner, store, noTimeLeft, new Random());
 
     long id = rushed.runIsolation(suspect("passes"));
 

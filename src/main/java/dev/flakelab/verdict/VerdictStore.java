@@ -1,0 +1,106 @@
+package dev.flakelab.verdict;
+
+import dev.flakelab.lab.Suspect;
+import java.sql.ResultSet;
+import java.sql.SQLException;
+import java.sql.Types;
+import java.util.List;
+import java.util.Optional;
+import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.stereotype.Repository;
+
+@Repository
+public class VerdictStore {
+
+  private static final String INSERT_VERDICT =
+      """
+      insert into verdicts (repo, commit_sha, class_name, test_name, kind,
+                            failed_attempts, attempts, failing_seeds, candidate_polluters, reason,
+                            isolation_experiment_id, shuffled_experiment_id)
+      values (:repo, :commitSha, :className, :testName, :kind,
+              :failedAttempts, :attempts, :failingSeeds, :candidatePolluters, :reason,
+              :isolationExperimentId, :shuffledExperimentId)
+      returning id
+      """;
+
+  private static final String SELECT_LATEST =
+      """
+      select kind, failed_attempts, attempts, failing_seeds, candidate_polluters, reason
+      from verdicts
+      where repo = :repo and class_name = :className and test_name = :testName
+      order by decided_at desc, id desc
+      limit 1
+      """;
+
+  private final JdbcClient jdbc;
+
+  public VerdictStore(JdbcClient jdbc) {
+    this.jdbc = jdbc;
+  }
+
+  public long save(Suspect suspect, Verdict verdict, long isolationId, Long shuffledId) {
+    List<Long> seeds = List.of();
+    List<String> candidates = List.of();
+    String reason = null;
+    switch (verdict) {
+      case Verdict.OrderDependent order -> {
+        seeds = order.failingSeeds();
+        candidates = order.candidatePolluters();
+      }
+      case Verdict.Inconclusive inconclusive -> reason = inconclusive.reason();
+      case Verdict.Timing timing -> {}
+      case Verdict.NotReproduced notReproduced -> {}
+    }
+
+    return jdbc.sql(INSERT_VERDICT)
+        .param("repo", suspect.repo())
+        .param("commitSha", suspect.commitSha())
+        .param("className", suspect.test().className())
+        .param("testName", suspect.test().methodName())
+        .param("kind", kindOf(verdict))
+        .param("failedAttempts", verdict.failedAttempts())
+        .param("attempts", verdict.attempts())
+        .param("failingSeeds", seeds.toArray(Long[]::new))
+        .param("candidatePolluters", candidates.toArray(String[]::new))
+        .param("reason", reason)
+        .param("isolationExperimentId", isolationId)
+        .param("shuffledExperimentId", shuffledId, Types.BIGINT)
+        .query(Long.class)
+        .single();
+  }
+
+  public Optional<Verdict> latest(String repo, String className, String testName) {
+    return jdbc.sql(SELECT_LATEST)
+        .param("repo", repo)
+        .param("className", className)
+        .param("testName", testName)
+        .query((rs, row) -> verdict(rs))
+        .optional();
+  }
+
+  private static String kindOf(Verdict verdict) {
+    return switch (verdict) {
+      case Verdict.Timing timing -> "TIMING";
+      case Verdict.OrderDependent order -> "ORDER_DEPENDENT";
+      case Verdict.NotReproduced notReproduced -> "NOT_REPRODUCED";
+      case Verdict.Inconclusive inconclusive -> "INCONCLUSIVE";
+    };
+  }
+
+  private static Verdict verdict(ResultSet rs) throws SQLException {
+    int failed = rs.getInt("failed_attempts");
+    int attempts = rs.getInt("attempts");
+    return switch (rs.getString("kind")) {
+      case "TIMING" -> new Verdict.Timing(failed, attempts);
+      case "ORDER_DEPENDENT" ->
+          new Verdict.OrderDependent(
+              failed,
+              attempts,
+              List.of((Long[]) rs.getArray("failing_seeds").getArray()),
+              List.of((String[]) rs.getArray("candidate_polluters").getArray()));
+      case "NOT_REPRODUCED" -> new Verdict.NotReproduced(attempts);
+      case "INCONCLUSIVE" -> new Verdict.Inconclusive(failed, attempts, rs.getString("reason"));
+      default -> throw new IllegalStateException("Unknown verdict kind " + rs.getString("kind"));
+    };
+  }
+}
