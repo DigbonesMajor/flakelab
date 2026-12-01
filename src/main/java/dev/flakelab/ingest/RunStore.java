@@ -13,8 +13,8 @@ public class RunStore {
   }
 
   public void save(RunUpload run) {
-    // TODO(sourabh): write once the V1 migration exists. The plan dedupes CI retries with a
-    //  unique run id and ON CONFLICT DO NOTHING, then batch-inserts the results.
+    // TODO: needs the V1 migration. Insert the run with ON CONFLICT (ci_run_id) DO NOTHING so a
+    //  resent webhook is ignored, then batch-insert its results.
     throw new UnsupportedOperationException("Run storage needs the schema first");
   }
 }
