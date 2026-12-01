@@ -10,3 +10,8 @@ spring:
       # a big Maven build can produce a few hundred TEST-*.xml files per run
       max-file-size: 20MB
       max-request-size: 200MB
+
+flakelab:
+  lab:
+    workspace-root: ${java.io.tmpdir}/flakelab
+    git-timeout: 5m
