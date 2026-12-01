@@ -2,7 +2,7 @@ spring:
   application:
     name: flakelab
   datasource:
-    url: jdbc:postgresql://localhost:5432/flakelab
+    url: jdbc:postgresql://localhost:5432/flakelab?reWriteBatchedInserts=true
     username: flakelab
     password: flakelab
   servlet:

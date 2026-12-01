@@ -26,7 +26,17 @@ curl -F repo=acme/payments -F commit=$GIT_SHA -F runId=$CI_JOB_ID \
 Tests that both passed and failed on the same commit are listed at
 `GET /api/flaky-tests?repo=acme/payments`.
 
+## How detection works
+
+Each upload becomes one row in `runs` and one row per test case in `test_results`
+(see `src/main/resources/db/migration`). A test is flaky when, for the same repo and commit, at least
+one run passed it and another failed or errored it. Skipped results are ignored. Uploading the same
+`runId` twice for a repo stores it once, so CI can retry an upload safely.
+
+`FlakyDetectionTest` covers this end to end against a real Postgres started by Testcontainers, so
+Docker must be running for `mvn verify`.
+
 ## Status
 
-Phase 1 (core ingest) is in progress. Report parsing and the upload endpoint work; storing runs and
-the flaky test query are waiting on the first Flyway migration in `src/main/resources/db/migration`.
+Phase 1 (core ingest and detection) is done: uploads are parsed, stored in Postgres, and tests that
+passed and failed on the same commit show up at `/api/flaky-tests`. Phase 2, the rerun lab, is next.
