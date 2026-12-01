@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.nio.file.Path;
 import java.time.Duration;
+import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
@@ -18,19 +19,21 @@ import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.postgresql.PostgreSQLContainer;
 
-@SpringBootTest(properties = "flakelab.lab.isolation-runs=3")
+@SpringBootTest(properties = {"flakelab.lab.isolation-runs=3", "flakelab.lab.shuffled-runs=6"})
 @Testcontainers
-class IsolationExperimentTest {
+class RerunLabTest {
 
   @Container @ServiceConnection
   static PostgreSQLContainer postgres = new PostgreSQLContainer("postgres:17");
+
+  private static final String SHARED_STATE_TEST = "dev.example.SharedStateTest";
 
   @TempDir static Path upstream;
 
   private static String repoUrl;
   private static String commitSha;
 
-  @Autowired IsolationExperiment experiment;
+  @Autowired RerunLab lab;
   @Autowired RerunStore store;
   @Autowired JdbcClient jdbc;
 
@@ -49,10 +52,10 @@ class IsolationExperimentTest {
 
   @Test
   void recordsEveryAttempt() {
-    long id = experiment.run(suspect("passes"));
+    long id = lab.runIsolation(suspect("passes"));
 
     assertThat(store.attempts(id))
-        .extracting(TestOutcome::status)
+        .extracting(attempt -> attempt.outcome().status())
         .containsExactly(
             TestOutcome.Status.PASSED, TestOutcome.Status.PASSED, TestOutcome.Status.PASSED);
     assertThat(experimentRow(id)).containsEntry("kind", "ISOLATION").containsEntry("error", null);
@@ -61,29 +64,66 @@ class IsolationExperimentTest {
 
   @Test
   void eachAttemptStartsInAFreshJvm() {
-    long id = experiment.run(suspect("failsOnlyTheFirstTime"));
+    long id = lab.runIsolation(suspect("failsOnlyTheFirstTime"));
 
     assertThat(store.attempts(id))
-        .extracting(TestOutcome::status)
+        .extracting(attempt -> attempt.outcome().status())
         .containsOnly(TestOutcome.Status.FAILED)
         .hasSize(3);
+  }
+
+  @Test
+  void shuffledRunsFailExactlyWhenThePolluterRanFirst() {
+    long id = lab.runShuffledOrder(suspect(SHARED_STATE_TEST, "expectsAnEmptyCache"));
+
+    List<Attempt> attempts = store.attempts(id);
+    assertThat(attempts).hasSize(6);
+    assertThat(attempts).extracting(Attempt::seed).doesNotContainNull().doesNotHaveDuplicates();
+    assertThat(attempts.stream().map(Attempt::testOrder).distinct()).hasSizeGreaterThan(1);
+    for (Attempt attempt : attempts) {
+      List<String> order = attempt.testOrder();
+      assertThat(order)
+          .containsExactlyInAnyOrder(
+              "addsToTheCache",
+              "expectsAnEmptyCache",
+              "readsConfig",
+              "parsesDates",
+              "formatsMoney");
+      boolean polluterRanFirst =
+          order.indexOf("addsToTheCache") < order.indexOf("expectsAnEmptyCache");
+      assertThat(attempt.outcome().status())
+          .isEqualTo(polluterRanFirst ? TestOutcome.Status.FAILED : TestOutcome.Status.PASSED);
+    }
+  }
+
+  @Test
+  void sameSeedReplaysTheSameOrder(
+      @Autowired GitCheckout checkout, @Autowired MavenTestRunner runner) {
+    TestCase victim = new TestCase(SHARED_STATE_TEST, "expectsAnEmptyCache");
+    try (Workspace workspace = checkout.checkout(repoUrl, commitSha)) {
+      Attempt first = runner.runShuffled(workspace, victim, 42);
+      Attempt replay = runner.runShuffled(workspace, victim, 42);
+
+      assertThat(replay.testOrder()).isEqualTo(first.testOrder());
+      assertThat(replay.outcome().status()).isEqualTo(first.outcome().status());
+    }
   }
 
   @Test
   void stopsAfterOneAttemptOnceTheTimeLimitHasPassed(
       @Autowired GitCheckout checkout, @Autowired MavenTestRunner runner) {
     LabProperties noTimeLeft =
-        new LabProperties(Path.of("unused"), Duration.ZERO, Duration.ZERO, 3, Duration.ZERO);
-    IsolationExperiment rushed = new IsolationExperiment(checkout, runner, store, noTimeLeft);
+        new LabProperties(Path.of("unused"), Duration.ZERO, Duration.ZERO, 3, 3, Duration.ZERO);
+    RerunLab rushed = new RerunLab(checkout, runner, store, noTimeLeft);
 
-    long id = rushed.run(suspect("passes"));
+    long id = rushed.runIsolation(suspect("passes"));
 
     assertThat(store.attempts(id)).hasSize(1);
   }
 
   @Test
   void brokenRunIsRecordedOnTheExperiment() {
-    assertThatThrownBy(() -> experiment.run(suspect("noSuchTest")))
+    assertThatThrownBy(() -> lab.runIsolation(suspect("noSuchTest")))
         .isInstanceOf(TestRunFailedException.class);
 
     Map<String, Object> row =
@@ -95,8 +135,11 @@ class IsolationExperimentTest {
   }
 
   private static Suspect suspect(String method) {
-    return new Suspect(
-        "example/sample", repoUrl, commitSha, new TestCase("dev.example.SampleTest", method));
+    return suspect("dev.example.SampleTest", method);
+  }
+
+  private static Suspect suspect(String className, String method) {
+    return new Suspect("example/sample", repoUrl, commitSha, new TestCase(className, method));
   }
 
   private Map<String, Object> experimentRow(long id) {

@@ -8,6 +8,7 @@ import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.stream.Stream;
 import org.springframework.stereotype.Component;
@@ -20,6 +21,8 @@ public class MavenTestRunner {
   private final JunitReportParser reportParser;
   private final Duration timeout;
 
+  private record Execution(boolean timedOut, List<ReportedTest> tests, String output) {}
+
   public MavenTestRunner(JunitReportParser reportParser, LabProperties properties) {
     this.reportParser = reportParser;
     this.timeout = properties.testTimeout();
@@ -30,12 +33,41 @@ public class MavenTestRunner {
    * still running when the timeout hits is a {@code TIMED_OUT} outcome, not an error.
    */
   public TestOutcome run(Workspace workspace, TestCase test) {
+    Execution execution = execute(workspace, test, test.surefireFilter(), List.of());
+    return execution.timedOut() ? TestOutcome.timedOut(timeout) : outcomeOf(test, execution);
+  }
+
+  /**
+   * Runs every test in the suspect's class, in an order JUnit shuffles with the given seed. The
+   * same seed gives the same order again, so a failing order can be replayed. A class that uses
+   * {@code @TestMethodOrder} keeps its own order.
+   */
+  public Attempt runShuffled(Workspace workspace, TestCase suspect, long seed) {
+    Execution execution =
+        execute(
+            workspace,
+            suspect,
+            suspect.className(),
+            List.of(
+                "-Djunit.jupiter.testmethod.order.default=org.junit.jupiter.api.MethodOrderer$Random",
+                "-Djunit.jupiter.execution.order.random.seed=" + seed));
+    if (execution.timedOut()) {
+      return new Attempt(TestOutcome.timedOut(timeout), seed, List.of());
+    }
+    List<String> order = execution.tests().stream().map(ReportedTest::name).toList();
+    return new Attempt(outcomeOf(suspect, execution), seed, order);
+  }
+
+  private Execution execute(
+      Workspace workspace, TestCase test, String surefireFilter, List<String> extraArgs) {
     String reportName = "TEST-" + test.className() + ".xml";
     deleteReports(workspace.dir(), reportName);
 
+    List<String> command = mavenCommand(workspace.dir(), surefireFilter);
+    command.addAll(extraArgs);
     Subprocess.Result result;
     try {
-      result = Subprocess.run(workspace.dir(), mavenCommand(workspace.dir(), test), timeout);
+      result = Subprocess.run(workspace.dir(), command, timeout);
     } catch (IOException e) {
       throw new TestRunFailedException("Could not start Maven for " + test, e);
     } catch (InterruptedException e) {
@@ -44,24 +76,27 @@ public class MavenTestRunner {
     }
 
     if (result.timedOut()) {
-      return TestOutcome.timedOut(timeout);
+      return new Execution(true, List.of(), result.output());
     }
-    ReportedTest reported =
+    List<ReportedTest> tests =
         findReports(workspace.dir(), reportName).stream()
             .flatMap(report -> parse(report).stream())
             .filter(t -> t.className().equals(test.className()))
-            .filter(t -> t.name().equals(test.methodName()))
-            .findFirst()
-            .orElseThrow(() ->
-                new TestRunFailedException(
-                    "Maven did not run " + test + ":\n" + tail(result.output())));
-
-    return outcome(test, reported);
+            .toList();
+    return new Execution(false, tests, result.output());
   }
 
   // Retries configured on the plugin in a project's pom beat the -D flag, and Surefire then reports
   // a test that failed and passed on retry as passed. The first attempt is the real outcome.
-  private static TestOutcome outcome(TestCase test, ReportedTest reported) {
+  private static TestOutcome outcomeOf(TestCase test, Execution execution) {
+    ReportedTest reported =
+        execution.tests().stream()
+            .filter(t -> t.name().equals(test.methodName()))
+            .findFirst()
+            .orElseThrow(() ->
+                new TestRunFailedException(
+                    "Maven did not run " + test + ":\n" + tail(execution.output())));
+
     String message =
         reported.firstAttempt() == reported.status()
             ? reported.failureMessage()
@@ -76,17 +111,18 @@ public class MavenTestRunner {
     return new TestOutcome(status, reported.duration(), message);
   }
 
-  private static List<String> mavenCommand(Path projectDir, TestCase test) {
+  private static List<String> mavenCommand(Path projectDir, String surefireFilter) {
     // the wrapper pins the Maven version the project expects
     String maven = Files.isExecutable(projectDir.resolve("mvnw")) ? "./mvnw" : "mvn";
-    return List.of(
-        maven,
-        "--batch-mode",
-        "test",
-        "-Dtest=" + test.surefireFilter(),
-        // multi-module builds: modules without the test must not fail the build
-        "-Dsurefire.failIfNoSpecifiedTests=false",
-        "-Dsurefire.rerunFailingTestsCount=0");
+    return new ArrayList<>(
+        List.of(
+            maven,
+            "--batch-mode",
+            "test",
+            "-Dtest=" + surefireFilter,
+            // multi-module builds: modules without the test must not fail the build
+            "-Dsurefire.failIfNoSpecifiedTests=false",
+            "-Dsurefire.rerunFailingTestsCount=0"));
   }
 
   private List<ReportedTest> parse(Path report) {

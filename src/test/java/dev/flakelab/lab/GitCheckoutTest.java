@@ -25,7 +25,7 @@ class GitCheckoutTest {
     checkout =
         new GitCheckout(
             new LabProperties(
-                workspaceRoot, Duration.ofSeconds(30), Duration.ofMinutes(1), 1, Duration.ZERO));
+                workspaceRoot, Duration.ofSeconds(30), Duration.ofMinutes(1), 1, 1, Duration.ZERO));
     repoUrl = upstream.toUri().toString();
     git.run(upstream, "init", "--quiet");
     git.run(upstream, "config", "user.name", "test");
