@@ -7,8 +7,7 @@ import org.springframework.stereotype.Repository;
 @Repository
 public class FlakyTestQuery {
 
-  // ERROR counts as a failure: a timeout or an exception in setup is how a lot of flakes show up.
-  // SKIPPED says nothing about the outcome, so it is ignored.
+  // ERROR counts as a fail since timeouts often show up that way; SKIPPED tells us nothing.
   private static final String FLAKY_TESTS =
       """
       select r.commit_sha, t.class_name, t.test_name
