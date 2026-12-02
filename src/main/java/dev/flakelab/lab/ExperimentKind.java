@@ -2,5 +2,6 @@ package dev.flakelab.lab;
 
 public enum ExperimentKind {
   ISOLATION,
-  SHUFFLED_ORDER
+  SHUFFLED_ORDER,
+  POLLUTER_SEARCH
 }

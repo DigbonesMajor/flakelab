@@ -6,6 +6,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import dev.flakelab.ingest.JunitReportParser;
 import java.nio.file.Path;
 import java.time.Duration;
+import java.util.List;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -14,6 +15,7 @@ import org.springframework.util.FileSystemUtils;
 class MavenTestRunnerTest {
 
   private static final String SAMPLE_TEST = "dev.example.SampleTest";
+  private static final String SHARED_STATE_TEST = "dev.example.SharedStateTest";
 
   @TempDir static Path projectDir;
 
@@ -85,6 +87,24 @@ class MavenTestRunnerTest {
   }
 
   @Test
+  void replaysTheGivenOrderThenTheVictim() {
+    TestCase victim = new TestCase(SHARED_STATE_TEST, "expectsAnEmptyCache");
+
+    Attempt polluted =
+        runner.runInOrder(workspace, victim, List.of("readsConfig", "addsToTheCache"));
+    Attempt clean = runner.runInOrder(workspace, victim, List.of());
+    Attempt unrelated = runner.runInOrder(workspace, victim, List.of("parsesDates", "readsConfig"));
+
+    assertThat(polluted.outcome().status()).isEqualTo(TestOutcome.Status.FAILED);
+    assertThat(polluted.testOrder())
+        .containsExactly("readsConfig", "addsToTheCache", "expectsAnEmptyCache");
+    assertThat(clean.outcome().status()).isEqualTo(TestOutcome.Status.PASSED);
+    assertThat(unrelated.outcome().status()).isEqualTo(TestOutcome.Status.PASSED);
+    assertThat(unrelated.testOrder())
+        .containsExactly("parsesDates", "readsConfig", "expectsAnEmptyCache");
+  }
+
+  @Test
   void refusesSurefirePatternSyntaxInNames() {
     assertThatThrownBy(() -> new TestCase("dev.example.*", "passes"))
         .isInstanceOf(IllegalArgumentException.class);
@@ -95,6 +115,6 @@ class MavenTestRunnerTest {
   private static MavenTestRunner runnerWithTimeout(Duration timeout) {
     return new MavenTestRunner(
         new JunitReportParser(),
-        new LabProperties(Path.of("unused"), Duration.ZERO, timeout, 1, 1, Duration.ZERO));
+        new LabProperties(Path.of("unused"), Duration.ZERO, timeout, 1, 1, 1, Duration.ZERO));
   }
 }

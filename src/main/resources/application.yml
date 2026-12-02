@@ -18,4 +18,5 @@ flakelab:
     test-timeout: 10m
     isolation-runs: 20
     shuffled-runs: 20
+    polluter-search-runs: 20
     experiment-time-limit: 30m
