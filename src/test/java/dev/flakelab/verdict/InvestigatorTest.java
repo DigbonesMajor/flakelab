@@ -2,27 +2,25 @@ package dev.flakelab.verdict;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import dev.flakelab.FixedShuffleSeeds;
 import dev.flakelab.lab.SampleRepo;
 import dev.flakelab.lab.Suspect;
 import dev.flakelab.lab.TestCase;
 import java.nio.file.Path;
-import java.util.Random;
-import java.util.random.RandomGenerator;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
-import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
-import org.springframework.context.annotation.Bean;
-import org.springframework.context.annotation.Primary;
+import org.springframework.context.annotation.Import;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.postgresql.PostgreSQLContainer;
 
 @SpringBootTest(properties = {"flakelab.lab.isolation-runs=2", "flakelab.lab.shuffled-runs=8"})
 @Testcontainers
+@Import(FixedShuffleSeeds.class)
 class InvestigatorTest {
 
   @Container @ServiceConnection
@@ -35,17 +33,6 @@ class InvestigatorTest {
 
   @Autowired Investigator investigator;
   @Autowired VerdictStore verdicts;
-
-  @TestConfiguration
-  static class FixedSeeds {
-
-    // a fixed sequence of shuffles, so whether the polluter ever runs first doesn't depend on luck
-    @Bean
-    @Primary
-    RandomGenerator fixedSeeds() {
-      return new Random(2026);
-    }
-  }
 
   @BeforeAll
   static void commitSampleProject() throws Exception {
