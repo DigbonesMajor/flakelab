@@ -12,4 +12,6 @@ public record LabProperties(
     int isolationRuns,
     int shuffledRuns,
     int polluterSearchRuns,
+    int parallelRuns,
+    int parallelThreads,
     Duration experimentTimeLimit) {}

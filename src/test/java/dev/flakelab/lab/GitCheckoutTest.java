@@ -31,6 +31,8 @@ class GitCheckoutTest {
                 1,
                 1,
                 1,
+                1,
+                1,
                 Duration.ZERO));
     repoUrl = upstream.toUri().toString();
     git.run(upstream, "init", "--quiet");

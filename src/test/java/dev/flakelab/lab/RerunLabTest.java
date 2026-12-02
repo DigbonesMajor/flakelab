@@ -20,7 +20,13 @@ import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.postgresql.PostgreSQLContainer;
 
-@SpringBootTest(properties = {"flakelab.lab.isolation-runs=3", "flakelab.lab.shuffled-runs=6"})
+@SpringBootTest(
+    properties = {
+      "flakelab.lab.isolation-runs=3",
+      "flakelab.lab.shuffled-runs=6",
+      "flakelab.lab.parallel-runs=2",
+      "flakelab.lab.parallel-threads=2"
+    })
 @Testcontainers
 class RerunLabTest {
 
@@ -127,10 +133,21 @@ class RerunLabTest {
   }
 
   @Test
+  void parallelRunsRecordTheSuspectsOutcomeEachTime() {
+    long id = lab.runParallel(suspect("dev.example.RunsTogetherTest", "meetsTheOther"));
+
+    assertThat(store.attempts(id))
+        .extracting(attempt -> attempt.outcome().status())
+        .containsExactly(TestOutcome.Status.PASSED, TestOutcome.Status.PASSED);
+    assertThat(experimentRow(id)).containsEntry("kind", "PARALLEL");
+  }
+
+  @Test
   void stopsAfterOneAttemptOnceTheTimeLimitHasPassed(
       @Autowired GitCheckout checkout, @Autowired MavenTestRunner runner) {
     LabProperties noTimeLeft =
-        new LabProperties(Path.of("unused"), Duration.ZERO, Duration.ZERO, 3, 3, 3, Duration.ZERO);
+        new LabProperties(
+            Path.of("unused"), Duration.ZERO, Duration.ZERO, 3, 3, 3, 3, 1, Duration.ZERO);
     RerunLab rushed = new RerunLab(checkout, runner, store, noTimeLeft, new Random());
 
     long id = rushed.runIsolation(suspect("passes"));

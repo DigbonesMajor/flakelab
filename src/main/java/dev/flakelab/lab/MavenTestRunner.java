@@ -61,6 +61,27 @@ public class MavenTestRunner {
   }
 
   /**
+   * Runs every test in the suspect's class at the same time, on {@code threads} threads in one JVM,
+   * using JUnit's parallel execution. Tests or classes marked {@code @Execution(SAME_THREAD)} or
+   * {@code @Isolated} still run alone, as the project asked.
+   */
+  public Attempt runParallel(Workspace workspace, TestCase suspect, int threads) {
+    Execution execution =
+        execute(
+            workspace,
+            suspect,
+            suspect.className(),
+            List.of(
+                "-Djunit.jupiter.execution.parallel.enabled=true",
+                "-Djunit.jupiter.execution.parallel.mode.default=concurrent",
+                "-Djunit.jupiter.execution.parallel.config.strategy=fixed",
+                "-Djunit.jupiter.execution.parallel.config.fixed.parallelism=" + threads));
+    TestOutcome outcome =
+        execution.timedOut() ? TestOutcome.timedOut(timeout) : outcomeOf(suspect, execution);
+    return new Attempt(outcome, null, List.of());
+  }
+
+  /**
    * Runs exactly {@code before}, in that order, and then the victim, all in one JVM. Used to replay
    * part of a failing order. JUnit has no built-in way to take an order from outside, so this adds
    * a small {@code MethodOrderer} to the checked-out project's test sources first.
