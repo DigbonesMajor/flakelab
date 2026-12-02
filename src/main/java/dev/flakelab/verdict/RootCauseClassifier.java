@@ -5,7 +5,8 @@ import java.util.List;
 /**
  * Asks each rule in turn and takes the first answer, so the order of the rules is part of the
  * logic: timing is checked before order, because a test that fails alone would also fail in some
- * shuffled orders.
+ * shuffled orders, and order before concurrency, because tests running in parallel also run in an
+ * order nobody chose.
  */
 public class RootCauseClassifier {
 

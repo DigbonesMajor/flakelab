@@ -45,6 +45,9 @@ public sealed interface Verdict {
     }
   }
 
+  /** Passed alone and in every shuffled order, but failed when its class ran in parallel. */
+  record Concurrency(int failedAttempts, int attempts) implements Verdict {}
+
   /** Passed every attempt within the budget. */
   record NotReproduced(int attempts) implements Verdict {
 

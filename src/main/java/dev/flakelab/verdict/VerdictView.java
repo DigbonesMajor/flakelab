@@ -32,6 +32,15 @@ public record VerdictView(
               order.candidatePolluters(),
               order.polluter().orElse(null),
               null);
+      case Verdict.Concurrency concurrency ->
+          new VerdictView(
+              "CONCURRENCY",
+              concurrency.failedAttempts(),
+              concurrency.attempts(),
+              List.of(),
+              List.of(),
+              null,
+              null);
       case Verdict.NotReproduced none ->
           new VerdictView("NOT_REPRODUCED", 0, none.attempts(), List.of(), List.of(), null, null);
       case Verdict.Inconclusive inconclusive ->

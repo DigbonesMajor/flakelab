@@ -17,11 +17,11 @@ public class VerdictStore {
       insert into verdicts (repo, commit_sha, class_name, test_name, kind,
                             failed_attempts, attempts, failing_seeds, candidate_polluters, reason,
                             polluter, isolation_experiment_id, shuffled_experiment_id,
-                            polluter_search_experiment_id)
+                            polluter_search_experiment_id, parallel_experiment_id)
       values (:repo, :commitSha, :className, :testName, :kind,
               :failedAttempts, :attempts, :failingSeeds, :candidatePolluters, :reason,
               :polluter, :isolationExperimentId, :shuffledExperimentId,
-              :polluterSearchExperimentId)
+              :polluterSearchExperimentId, :parallelExperimentId)
       returning id
       """;
 
@@ -53,6 +53,7 @@ public class VerdictStore {
       }
       case Verdict.Inconclusive inconclusive -> reason = inconclusive.reason();
       case Verdict.Timing timing -> {}
+      case Verdict.Concurrency concurrency -> {}
       case Verdict.NotReproduced notReproduced -> {}
     }
 
@@ -71,6 +72,7 @@ public class VerdictStore {
         .param("isolationExperimentId", experiments.isolation())
         .param("shuffledExperimentId", experiments.shuffled(), Types.BIGINT)
         .param("polluterSearchExperimentId", experiments.polluterSearch(), Types.BIGINT)
+        .param("parallelExperimentId", experiments.parallel(), Types.BIGINT)
         .query(Long.class)
         .single();
   }
@@ -88,6 +90,7 @@ public class VerdictStore {
     return switch (verdict) {
       case Verdict.Timing timing -> "TIMING";
       case Verdict.OrderDependent order -> "ORDER_DEPENDENT";
+      case Verdict.Concurrency concurrency -> "CONCURRENCY";
       case Verdict.NotReproduced notReproduced -> "NOT_REPRODUCED";
       case Verdict.Inconclusive inconclusive -> "INCONCLUSIVE";
     };
@@ -105,6 +108,7 @@ public class VerdictStore {
               List.of((Long[]) rs.getArray("failing_seeds").getArray()),
               List.of((String[]) rs.getArray("candidate_polluters").getArray()),
               Optional.ofNullable(rs.getString("polluter")));
+      case "CONCURRENCY" -> new Verdict.Concurrency(failed, attempts);
       case "NOT_REPRODUCED" -> new Verdict.NotReproduced(attempts);
       case "INCONCLUSIVE" -> new Verdict.Inconclusive(failed, attempts, rs.getString("reason"));
       default -> throw new IllegalStateException("Unknown verdict kind " + rs.getString("kind"));

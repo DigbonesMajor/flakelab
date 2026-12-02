@@ -18,7 +18,12 @@ import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.postgresql.PostgreSQLContainer;
 
-@SpringBootTest(properties = {"flakelab.lab.isolation-runs=2", "flakelab.lab.shuffled-runs=8"})
+@SpringBootTest(
+    properties = {
+      "flakelab.lab.isolation-runs=2",
+      "flakelab.lab.shuffled-runs=8",
+      "flakelab.lab.parallel-runs=2"
+    })
 @Testcontainers
 @Import(FixedShuffleSeeds.class)
 class InvestigatorTest {
@@ -68,7 +73,7 @@ class InvestigatorTest {
     Verdict verdict =
         investigator.investigate(suspect("dev.example.SharedStateTest", "readsConfig"));
 
-    assertThat(verdict).isEqualTo(new Verdict.NotReproduced(10));
+    assertThat(verdict).isEqualTo(new Verdict.NotReproduced(12));
   }
 
   private static Suspect suspect(String className, String method) {

@@ -3,8 +3,10 @@ package dev.flakelab.verdict;
 import static dev.flakelab.verdict.Attempts.VICTIM;
 import static dev.flakelab.verdict.Attempts.failedAfter;
 import static dev.flakelab.verdict.Attempts.failedAlone;
+import static dev.flakelab.verdict.Attempts.failedInParallel;
 import static dev.flakelab.verdict.Attempts.passedAfter;
 import static dev.flakelab.verdict.Attempts.passedAlone;
+import static dev.flakelab.verdict.Attempts.passedInParallel;
 import static dev.flakelab.verdict.Attempts.timedOutShuffled;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -75,12 +77,43 @@ class RootCauseClassifierTest {
   }
 
   @Test
+  void failingOnlyInParallelIsConcurrency() {
+    Verdict verdict =
+        classify(
+            List.of(passedAlone(), passedAlone()),
+            List.of(passedAfter(1, "a"), passedAfter(2)),
+            List.of(passedInParallel(), failedInParallel(), failedInParallel()));
+
+    assertThat(verdict).isEqualTo(new Verdict.Concurrency(2, 7));
+  }
+
+  @Test
+  void orderWinsOverConcurrency() {
+    Verdict verdict =
+        classify(
+            List.of(passedAlone()),
+            List.of(failedAfter(1, "polluter"), passedAfter(2)),
+            List.of(failedInParallel()));
+
+    assertThat(verdict).isInstanceOf(Verdict.OrderDependent.class);
+  }
+
+  @Test
+  void parallelFailureWithoutSequentialRunsToCompareIsNotConcurrency() {
+    Verdict verdict = classify(List.of(passedAlone()), List.of(), List.of(failedInParallel()));
+
+    assertThat(verdict).isInstanceOf(Verdict.Inconclusive.class);
+  }
+
+  @Test
   void neverFailingIsNotReproduced() {
     Verdict verdict =
         classify(
-            List.of(passedAlone(), passedAlone()), List.of(passedAfter(1, "a"), passedAfter(2)));
+            List.of(passedAlone(), passedAlone()),
+            List.of(passedAfter(1, "a"), passedAfter(2)),
+            List.of(passedInParallel()));
 
-    assertThat(verdict).isEqualTo(new Verdict.NotReproduced(4));
+    assertThat(verdict).isEqualTo(new Verdict.NotReproduced(5));
   }
 
   @Test
@@ -96,7 +129,8 @@ class RootCauseClassifierTest {
   void higherThresholdIgnoresASingleIsolatedFailure() {
     FailsInIsolation rule = new FailsInIsolation(2);
 
-    Evidence evidence = new Evidence(VICTIM, List.of(failedAlone(), passedAlone()), List.of());
+    Evidence evidence =
+        new Evidence(VICTIM, List.of(failedAlone(), passedAlone()), List.of(), List.of());
 
     assertThat(rule.decide(evidence)).isEmpty();
   }
@@ -107,6 +141,10 @@ class RootCauseClassifierTest {
   }
 
   private Verdict classify(List<Attempt> isolated, List<Attempt> shuffled) {
-    return classifier.classify(new Evidence(VICTIM, isolated, shuffled));
+    return classify(isolated, shuffled, List.of());
+  }
+
+  private Verdict classify(List<Attempt> isolated, List<Attempt> shuffled, List<Attempt> parallel) {
+    return classifier.classify(new Evidence(VICTIM, isolated, shuffled, parallel));
   }
 }

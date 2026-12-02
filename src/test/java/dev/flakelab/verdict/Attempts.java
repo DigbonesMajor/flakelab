@@ -21,6 +21,14 @@ final class Attempts {
     return new Attempt(outcome(Status.FAILED), null, List.of());
   }
 
+  static Attempt passedInParallel() {
+    return new Attempt(outcome(Status.PASSED), null, List.of());
+  }
+
+  static Attempt failedInParallel() {
+    return new Attempt(outcome(Status.FAILED), null, List.of());
+  }
+
   static Attempt passedAfter(long seed, String... ranBefore) {
     return shuffled(Status.PASSED, seed, ranBefore);
   }
