@@ -1,8 +1,8 @@
 package dev.flakelab.lab;
 
 import java.time.Instant;
-import java.util.concurrent.ThreadLocalRandom;
 import java.util.function.Function;
+import java.util.random.RandomGenerator;
 import org.springframework.stereotype.Component;
 
 @Component
@@ -12,13 +12,19 @@ public class RerunLab {
   private final MavenTestRunner runner;
   private final RerunStore store;
   private final LabProperties properties;
+  private final RandomGenerator seeds;
 
   public RerunLab(
-      GitCheckout checkout, MavenTestRunner runner, RerunStore store, LabProperties properties) {
+      GitCheckout checkout,
+      MavenTestRunner runner,
+      RerunStore store,
+      LabProperties properties,
+      RandomGenerator seeds) {
     this.checkout = checkout;
     this.runner = runner;
     this.store = store;
     this.properties = properties;
+    this.seeds = seeds;
   }
 
   /**
@@ -45,8 +51,7 @@ public class RerunLab {
         suspect,
         ExperimentKind.SHUFFLED_ORDER,
         properties.shuffledRuns(),
-        workspace ->
-            runner.runShuffled(workspace, suspect.test(), ThreadLocalRandom.current().nextLong()));
+        workspace -> runner.runShuffled(workspace, suspect.test(), seeds.nextLong()));
   }
 
   // Records each attempt as it finishes. Stops early once the time limit has passed, but always
