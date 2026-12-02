@@ -62,13 +62,15 @@ class InvestigatorTest {
   }
 
   @Test
-  void testBrokenByAnotherTestIsOrderDependent() {
+  void orderDependentTestNamesThePolluter() {
     Suspect suspect = suspect("dev.example.SharedStateTest", "expectsAnEmptyCache");
 
     Verdict verdict = investigator.investigate(suspect);
 
     assertThat(verdict).isInstanceOf(Verdict.OrderDependent.class);
-    assertThat(((Verdict.OrderDependent) verdict).candidatePolluters()).contains("addsToTheCache");
+    Verdict.OrderDependent order = (Verdict.OrderDependent) verdict;
+    assertThat(order.polluter()).contains("addsToTheCache");
+    assertThat(order.candidatePolluters()).containsExactly("addsToTheCache");
     assertThat(
             verdicts.latest(suspect.repo(), "dev.example.SharedStateTest", "expectsAnEmptyCache"))
         .contains(verdict);

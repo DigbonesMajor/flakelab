@@ -16,16 +16,18 @@ public class VerdictStore {
       """
       insert into verdicts (repo, commit_sha, class_name, test_name, kind,
                             failed_attempts, attempts, failing_seeds, candidate_polluters, reason,
-                            isolation_experiment_id, shuffled_experiment_id)
+                            polluter, isolation_experiment_id, shuffled_experiment_id,
+                            polluter_search_experiment_id)
       values (:repo, :commitSha, :className, :testName, :kind,
               :failedAttempts, :attempts, :failingSeeds, :candidatePolluters, :reason,
-              :isolationExperimentId, :shuffledExperimentId)
+              :polluter, :isolationExperimentId, :shuffledExperimentId,
+              :polluterSearchExperimentId)
       returning id
       """;
 
   private static final String SELECT_LATEST =
       """
-      select kind, failed_attempts, attempts, failing_seeds, candidate_polluters, reason
+      select kind, failed_attempts, attempts, failing_seeds, candidate_polluters, polluter, reason
       from verdicts
       where repo = :repo and class_name = :className and test_name = :testName
       order by decided_at desc, id desc
@@ -38,14 +40,16 @@ public class VerdictStore {
     this.jdbc = jdbc;
   }
 
-  public long save(Suspect suspect, Verdict verdict, long isolationId, Long shuffledId) {
+  public long save(Suspect suspect, Verdict verdict, ExperimentIds experiments) {
     List<Long> seeds = List.of();
     List<String> candidates = List.of();
+    String polluter = null;
     String reason = null;
     switch (verdict) {
       case Verdict.OrderDependent order -> {
         seeds = order.failingSeeds();
         candidates = order.candidatePolluters();
+        polluter = order.polluter().orElse(null);
       }
       case Verdict.Inconclusive inconclusive -> reason = inconclusive.reason();
       case Verdict.Timing timing -> {}
@@ -62,9 +66,11 @@ public class VerdictStore {
         .param("attempts", verdict.attempts())
         .param("failingSeeds", seeds.toArray(Long[]::new))
         .param("candidatePolluters", candidates.toArray(String[]::new))
+        .param("polluter", polluter)
         .param("reason", reason)
-        .param("isolationExperimentId", isolationId)
-        .param("shuffledExperimentId", shuffledId, Types.BIGINT)
+        .param("isolationExperimentId", experiments.isolation())
+        .param("shuffledExperimentId", experiments.shuffled(), Types.BIGINT)
+        .param("polluterSearchExperimentId", experiments.polluterSearch(), Types.BIGINT)
         .query(Long.class)
         .single();
   }
@@ -97,7 +103,8 @@ public class VerdictStore {
               failed,
               attempts,
               List.of((Long[]) rs.getArray("failing_seeds").getArray()),
-              List.of((String[]) rs.getArray("candidate_polluters").getArray()));
+              List.of((String[]) rs.getArray("candidate_polluters").getArray()),
+              Optional.ofNullable(rs.getString("polluter")));
       case "NOT_REPRODUCED" -> new Verdict.NotReproduced(attempts);
       case "INCONCLUSIVE" -> new Verdict.Inconclusive(failed, attempts, rs.getString("reason"));
       default -> throw new IllegalStateException("Unknown verdict kind " + rs.getString("kind"));

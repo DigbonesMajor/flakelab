@@ -1,7 +1,11 @@
 package dev.flakelab.lab;
 
+import dev.flakelab.polluter.PolluterSearch;
+import dev.flakelab.polluter.SearchResult;
 import java.time.Instant;
-import java.util.function.Function;
+import java.util.List;
+import java.util.function.BiFunction;
+import java.util.function.Supplier;
 import java.util.random.RandomGenerator;
 import org.springframework.stereotype.Component;
 
@@ -35,10 +39,14 @@ public class RerunLab {
    */
   public long runIsolation(Suspect suspect) {
     return experiment(
-        suspect,
-        ExperimentKind.ISOLATION,
-        properties.isolationRuns(),
-        workspace -> Attempt.isolated(runner.run(workspace, suspect.test())));
+            suspect,
+            ExperimentKind.ISOLATION,
+            (workspace, log) ->
+                repeat(
+                    properties.isolationRuns(),
+                    log,
+                    () -> Attempt.isolated(runner.run(workspace, suspect.test()))))
+        .id();
   }
 
   /**
@@ -48,30 +56,79 @@ public class RerunLab {
    */
   public long runShuffledOrder(Suspect suspect) {
     return experiment(
-        suspect,
-        ExperimentKind.SHUFFLED_ORDER,
-        properties.shuffledRuns(),
-        workspace -> runner.runShuffled(workspace, suspect.test(), seeds.nextLong()));
+            suspect,
+            ExperimentKind.SHUFFLED_ORDER,
+            (workspace, log) ->
+                repeat(
+                    properties.shuffledRuns(),
+                    log,
+                    () -> runner.runShuffled(workspace, suspect.test(), seeds.nextLong())))
+        .id();
   }
 
-  // Records each attempt as it finishes. Stops early once the time limit has passed, but always
-  // makes at least one attempt.
-  private long experiment(
-      Suspect suspect, ExperimentKind kind, int runs, Function<Workspace, Attempt> runOnce) {
+  /**
+   * Narrows {@code candidates}, the tests that ran before the suspect in a failing order, down to
+   * the one that breaks it. Every replay is recorded as an attempt.
+   */
+  public Experiment<SearchResult> searchForPolluter(Suspect suspect, List<String> candidates) {
+    PolluterSearch search = new PolluterSearch(properties.polluterSearchRuns());
+    return experiment(
+        suspect,
+        ExperimentKind.POLLUTER_SEARCH,
+        (workspace, log) ->
+            search.find(
+                candidates,
+                before ->
+                    log.record(runner.runInOrder(workspace, suspect.test(), before)).failed()));
+  }
+
+  public record Experiment<T>(long id, T result) {}
+
+  private static int repeat(int runs, AttemptLog log, Supplier<Attempt> runOnce) {
+    int attempts = 0;
+    while (attempts < runs && !log.pastDeadline()) {
+      log.record(runOnce.get());
+      attempts++;
+    }
+    return attempts;
+  }
+
+  private <T> Experiment<T> experiment(
+      Suspect suspect, ExperimentKind kind, BiFunction<Workspace, AttemptLog, T> body) {
     long experimentId = store.startExperiment(suspect, kind);
+    T result;
     try (Workspace workspace = checkout.checkout(suspect.repoUrl(), suspect.commitSha())) {
-      Instant deadline = Instant.now().plus(properties.experimentTimeLimit());
-      for (int attempt = 1; attempt <= runs; attempt++) {
-        if (attempt > 1 && Instant.now().isAfter(deadline)) {
-          break;
-        }
-        store.recordAttempt(experimentId, attempt, runOnce.apply(workspace));
-      }
+      AttemptLog log =
+          new AttemptLog(experimentId, Instant.now().plus(properties.experimentTimeLimit()));
+      result = body.apply(workspace, log);
     } catch (RuntimeException e) {
       store.finishExperiment(experimentId, e.getMessage());
       throw e;
     }
     store.finishExperiment(experimentId, null);
-    return experimentId;
+    return new Experiment<>(experimentId, result);
+  }
+
+  /** Stores attempts as they finish, numbered in order. */
+  private final class AttemptLog {
+
+    private final long experimentId;
+    private final Instant deadline;
+    private int recorded;
+
+    AttemptLog(long experimentId, Instant deadline) {
+      this.experimentId = experimentId;
+      this.deadline = deadline;
+    }
+
+    Attempt record(Attempt attempt) {
+      store.recordAttempt(experimentId, ++recorded, attempt);
+      return attempt;
+    }
+
+    // there is always at least one attempt, however little time is left
+    boolean pastDeadline() {
+      return recorded > 0 && Instant.now().isAfter(deadline);
+    }
   }
 }

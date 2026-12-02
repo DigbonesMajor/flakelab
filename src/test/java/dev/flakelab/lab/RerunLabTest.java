@@ -3,6 +3,7 @@ package dev.flakelab.lab;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import dev.flakelab.polluter.SearchResult;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.List;
@@ -103,10 +104,33 @@ class RerunLabTest {
   }
 
   @Test
+  void polluterSearchRecordsEveryReplay() {
+    Suspect victim = suspect(SHARED_STATE_TEST, "expectsAnEmptyCache");
+
+    RerunLab.Experiment<SearchResult> search =
+        lab.searchForPolluter(
+            victim, List.of("readsConfig", "addsToTheCache", "parsesDates", "formatsMoney"));
+
+    assertThat(search.result()).isEqualTo(new SearchResult.Found("addsToTheCache", 4));
+    assertThat(store.attempts(search.id()))
+        .extracting(Attempt::testOrder)
+        .containsExactly(
+            List.of(
+                "readsConfig",
+                "addsToTheCache",
+                "parsesDates",
+                "formatsMoney",
+                "expectsAnEmptyCache"),
+            List.of("readsConfig", "addsToTheCache", "expectsAnEmptyCache"),
+            List.of("readsConfig", "expectsAnEmptyCache"),
+            List.of("addsToTheCache", "expectsAnEmptyCache"));
+  }
+
+  @Test
   void stopsAfterOneAttemptOnceTheTimeLimitHasPassed(
       @Autowired GitCheckout checkout, @Autowired MavenTestRunner runner) {
     LabProperties noTimeLeft =
-        new LabProperties(Path.of("unused"), Duration.ZERO, Duration.ZERO, 3, 3, Duration.ZERO);
+        new LabProperties(Path.of("unused"), Duration.ZERO, Duration.ZERO, 3, 3, 3, Duration.ZERO);
     RerunLab rushed = new RerunLab(checkout, runner, store, noTimeLeft, new Random());
 
     long id = rushed.runIsolation(suspect("passes"));

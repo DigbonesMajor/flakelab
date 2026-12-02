@@ -11,4 +11,5 @@ public record LabProperties(
     Duration testTimeout,
     int isolationRuns,
     int shuffledRuns,
+    int polluterSearchRuns,
     Duration experimentTimeLimit) {}

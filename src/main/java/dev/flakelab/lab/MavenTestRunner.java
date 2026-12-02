@@ -10,6 +10,7 @@ import java.nio.file.Path;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Optional;
 import java.util.stream.Stream;
 import org.springframework.stereotype.Component;
 
@@ -17,6 +18,7 @@ import org.springframework.stereotype.Component;
 public class MavenTestRunner {
 
   private static final int OUTPUT_LINES_IN_ERRORS = 40;
+  private static final String LISTED_ORDER = "flakelab.replay.ListedOrder";
 
   private final JunitReportParser reportParser;
   private final Duration timeout;
@@ -56,6 +58,64 @@ public class MavenTestRunner {
     }
     List<String> order = execution.tests().stream().map(ReportedTest::name).toList();
     return new Attempt(outcomeOf(suspect, execution), seed, order);
+  }
+
+  /**
+   * Runs exactly {@code before}, in that order, and then the victim, all in one JVM. Used to replay
+   * part of a failing order. JUnit has no built-in way to take an order from outside, so this adds
+   * a small {@code MethodOrderer} to the checked-out project's test sources first.
+   */
+  public Attempt runInOrder(Workspace workspace, TestCase victim, List<String> before) {
+    installListedOrder(workspace, victim);
+    List<String> order = new ArrayList<>(before);
+    order.add(victim.methodName());
+
+    Execution execution =
+        execute(
+            workspace,
+            victim,
+            victim.className() + "#" + String.join("+", order),
+            List.of(
+                "-Djunit.jupiter.testmethod.order.default=" + LISTED_ORDER,
+                "-Dflakelab.order=" + String.join(",", order)));
+    if (execution.timedOut()) {
+      return new Attempt(TestOutcome.timedOut(timeout), null, order);
+    }
+    List<String> ran = execution.tests().stream().map(ReportedTest::name).toList();
+    return new Attempt(outcomeOf(victim, execution), null, ran);
+  }
+
+  // Next to the victim's own source, so it is compiled into the same module's test classes.
+  private static void installListedOrder(Workspace workspace, TestCase victim) {
+    String topLevelClass = victim.className().split("\\$")[0];
+    Path relativeSource = Path.of(topLevelClass.replace('.', '/') + ".java");
+    Path source =
+        findFile(workspace.dir(), relativeSource)
+            .orElseThrow(() ->
+                new TestRunFailedException("Can't find the Java source of " + victim.className()));
+    Path sourceRoot = source;
+    for (int i = 0; i < relativeSource.getNameCount(); i++) {
+      sourceRoot = sourceRoot.getParent();
+    }
+
+    Path orderer = sourceRoot.resolve(LISTED_ORDER.replace('.', '/') + ".java");
+    if (Files.exists(orderer)) {
+      return;
+    }
+    try (InputStream in = MavenTestRunner.class.getResourceAsStream("/lab/ListedOrder.java")) {
+      Files.createDirectories(orderer.getParent());
+      Files.copy(in, orderer);
+    } catch (IOException e) {
+      throw new UncheckedIOException("Could not add " + orderer, e);
+    }
+  }
+
+  private static Optional<Path> findFile(Path dir, Path relative) {
+    try (Stream<Path> files = Files.walk(dir)) {
+      return files.filter(f -> f.endsWith(relative)).findFirst();
+    } catch (IOException e) {
+      throw new UncheckedIOException(e);
+    }
   }
 
   private Execution execute(
