@@ -36,7 +36,32 @@ one run passed it and another failed or errored it. Skipped results are ignored.
 `FlakyDetectionTest` covers this end to end against a real Postgres started by Testcontainers, so
 Docker must be running for `mvn verify`.
 
+## How the rerun lab works
+
+A flaky test is a *suspect*. The rerun lab checks out the suspect's commit into a temp folder and
+runs experiments on it with Maven, recording every attempt in Postgres:
+
+1. **Isolation.** The test alone, 20 times, each in a new JVM. Failing here means the cause is inside
+   the test (sleeps, timeouts, the clock), so the verdict is **timing** and the lab stops.
+2. **Shuffled order.** The test's whole class, 20 times, each in a random order with a recorded
+   seed. Failing in some orders but not others means **order-dependent**.
+3. **Polluter search.** For an order-dependent test, the tests that ran before it in every failing
+   order are bisected, replaying chosen orders, until one test is left: the **polluter**.
+
+A test that never fails within the budget is **not reproduced**, and one that fails in a pattern no
+rule explains is **inconclusive**. The latest verdict for a test is at
+`GET /api/verdicts/latest?repo=…&className=…&testName=…`.
+
+Budgets and timeouts are settings under `flakelab.lab` in `application.yml`: `isolation-runs`,
+`shuffled-runs`, `polluter-search-runs`, `experiment-time-limit` and `test-timeout`.
+
+`OrderDependentEndToEndTest` runs all of it against `samples/checkout-service`, a small project where
+one test changes the JVM's default locale and never restores it. It uploads a passing and a failing
+CI run, finds the flaky test, investigates it, and checks that the verdict names
+`formatsForGermanCustomers` as the polluter. The rerun tests run Maven themselves, so `mvn verify`
+needs `mvn` on the path (the CI image has it) and takes a few minutes.
+
 ## Status
 
-Phase 1 (core ingest and detection) is done: uploads are parsed, stored in Postgres, and tests that
-passed and failed on the same commit show up at `/api/flaky-tests`. Phase 2, the rerun lab, is next.
+Phase 1 (core ingest and detection) and Phase 2 (the rerun lab: isolation, shuffled order, verdicts
+and polluter search) are done. Phase 3 adds a parallel experiment and a concurrency verdict.
