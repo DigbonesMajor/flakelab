@@ -6,7 +6,7 @@ Finds flaky tests in your JVM CI runs and diagnoses why they fail: timing, test 
 You need Java 21, Maven and Docker.
 
 ```sh
-docker compose up -d        # Postgres on localhost:5432 (user/password flakelab), Kafka on localhost:9092
+docker compose up -d        # Postgres on :5432 (user/password flakelab), Kafka on :9092, Redis on :6379
 mvn spring-boot:run
 ```
 
@@ -107,9 +107,76 @@ One run on a laptop-class cloud container (Testcontainers Postgres 17 and Kafka 
 Upload latency didn't move while the lab's backlog grew and drained, and the outbox never had a run
 waiting longer than the next relay pass.
 
+## Asking whether a failing test is a known flake
+
+CI can ask, while a run is still going, whether a test that just failed is a known flake:
+
+```sh
+curl "http://localhost:8080/api/known-flakes?repo=acme/payments&className=dev.example.CheckoutTest&testName=chargesCardOnce"
+```
+
+```json
+{"known": true, "flakyCommits": 4, "lastFlakyAt": "2026-12-02T09:14:03Z",
+ "lastFlakyCommit": "9f2c1e7", "latestVerdict": "ORDER_DEPENDENT"}
+```
+
+A test is `known` when it was flaky on some commit in the last 30 days
+(`flakelab.known-flakes.forget-after`). A test that was never flaky gets `known: false` and zeros.
+
+The answer comes from `test_flakiness`, a rollup with one row per test that has ever been flaky. The
+analyzer updates it in the same statement that records a suspect, and the rerun lab in the same
+statement that stores a verdict, so it never disagrees with them. Redis caches rows for 10 minutes,
+including "never flaky" answers, and an entry is dropped as soon as its test turns flaky again or
+gets a new verdict. Redis is optional: if it is down or slow (100 ms timeout), the lookup reads
+Postgres and leaves Redis alone for 10 seconds before trying again.
+
+## Alerts
+
+When a test has been flaky on 3 commits within 7 days, FlakeLab raises an alert, and then stays
+quiet about that test for another 7 days (`flakelab.alerts.flaky-commits`, `flakelab.alerts.window`).
+Alerts are written in the analyzer's transaction and sent by a background job, like the run
+outbox, to every configured channel:
+
+```yaml
+flakelab:
+  alerts:
+    slack:
+      webhook-url: https://hooks.slack.com/services/...
+    email:
+      to: oncall@example.com,qa@example.com   # also set spring.mail.host
+```
+
+All instances together send at most 20 alerts a minute (`flakelab.alerts.max-per-minute`), counted
+in Redis, so a commit that breaks fifty tests at once doesn't flood the channel. A failed send is
+tried again after 1, 2, 4 … 64 minutes, eight tries in all. With no channel configured, alerts wait
+in the `alerts` table.
+
+`KnownFlakeLookupTest`, `RedisOutageTest` and `FlakeAlertTest` cover this end to end, the last one
+against a stand-in Slack webhook that fails twice before it accepts.
+
+### Lookup load test
+
+`mvn verify -Pload` also runs `KnownFlakeLoadWithRedisTest` and `KnownFlakeLoadWithoutRedisTest`.
+Each asks about 10,000 tests (half flaky) at 1,000 lookups a second for a minute, once with Postgres
+otherwise idle and once while CI uploads 2,400 results a second, against a rollup of 205,000 rows.
+They write `target/known-flake-load-*.txt`.
+
+One run on the same cloud container as the ingest load test:
+
+| | p50 | p95 | p99 | Lookups that reached Postgres |
+|---|---|---|---|---|
+| Postgres only, idle | 1.08 ms | 3.22 ms | 7.52 ms | 59,997 of 60,000 |
+| Postgres only, during uploads | 1.11 ms | 2.94 ms | 7.13 ms | 59,993 |
+| Redis in front, idle | 1.15 ms | 3.78 ms | 8.44 ms | 10,362 |
+| Redis in front, during uploads | 1.03 ms | 5.22 ms | 11.98 ms | 9,981 |
+
+At this scale Redis doesn't make the lookup faster: a primary-key read from a small, hot table takes
+well under a millisecond in Postgres too, and most of the 1 ms is HTTP and Spring. What Redis does
+is take five in six lookups off Postgres, which is the one dependency everything else needs.
+
 ## Status
 
 Phase 1 (core ingest and detection), Phase 2 (the rerun lab: isolation, shuffled order, verdicts
-and polluter search), Phase 3 (the parallel experiment and the concurrency verdict) and Phase 4
-(Kafka between ingest and processing) are done. Phase 5 adds the Redis-backed "known flake?" lookup
-and alerts.
+and polluter search), Phase 3 (the parallel experiment and the concurrency verdict), Phase 4 (Kafka
+between ingest and processing) and Phase 5 (the known-flake lookup with Redis, and alerts) are done.
+Phase 6, a dashboard on top of the `test_flakiness` rollup, is next.
