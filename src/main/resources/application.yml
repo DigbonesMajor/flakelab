@@ -10,9 +10,25 @@ spring:
       # a big Maven build can produce a few hundred TEST-*.xml files per run
       max-file-size: 20MB
       max-request-size: 200MB
+  kafka:
+    bootstrap-servers: localhost:9092
+    producer:
+      value-serializer: org.apache.kafka.common.serialization.ByteArraySerializer
+    consumer:
+      auto-offset-reset: earliest
+      value-deserializer: org.apache.kafka.common.serialization.ByteArrayDeserializer
 
 flakelab:
+  kafka:
+    # the most consumers of one group that can share a topic; rerun workers are the ones that need it
+    partitions: 12
+  ingest:
+    publish-interval: 200ms
   lab:
+    enabled: true
+    workers: 2
+    # where to clone a repo from, by the name CI uploads its runs under
+    repo-url-template: https://github.com/{repo}.git
     workspace-root: ${java.io.tmpdir}/flakelab
     git-timeout: 5m
     test-timeout: 10m

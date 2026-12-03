@@ -6,7 +6,7 @@ Finds flaky tests in your JVM CI runs and diagnoses why they fail: timing, test 
 You need Java 21, Maven and Docker.
 
 ```sh
-docker compose up -d        # Postgres on localhost:5432, user/password flakelab
+docker compose up -d        # Postgres on localhost:5432 (user/password flakelab), Kafka on localhost:9092
 mvn spring-boot:run
 ```
 
@@ -67,8 +67,49 @@ overwrite each other's tenant; the test checks that the verdict is concurrency. 
 passing and a failing CI run, finds the flaky test and investigates it. The rerun tests run Maven themselves, so `mvn verify`
 needs `mvn` on the path (the CI image has it) and takes a few minutes.
 
+## How work flows through Kafka
+
+An upload only writes to Postgres and returns. Everything after that is asynchronous:
+
+1. **Relay.** `runs` doubles as an outbox: a new run has `published_at` null until a background
+   relay publishes a `RunReceived` event for it to `flakelab.runs`, keyed by repo. If Kafka is down,
+   uploads still succeed and the relay catches up later.
+2. **Analyzer.** Consumes run events, records every test that is now flaky on the run's commit in
+   `suspects` (once per test per commit), and publishes a `SuspectFound` event for each new one to
+   `flakelab.suspects`, keyed by the test.
+3. **Rerun workers.** Consume suspects one at a time and run the investigation described above.
+   `flakelab.lab.workers` sets how many run at once, and `flakelab.lab.enabled=false` turns them off
+   for an instance that should only take uploads. The lab clones from
+   `flakelab.lab.repo-url-template` (default `https://github.com/{repo}.git`).
+
+Delivery is at least once and both consumers are idempotent: a repeated run event finds no new
+suspects, and a repeated suspect that already has a verdict is skipped. An event that still fails
+after three tries goes to a dead letter topic (`flakelab.runs.dlt`, `flakelab.suspects.dlt`).
+
+`SuspectPipelineTest` checks the flow with the lab mocked out, and `RerunLabEndToEndTest` now starts
+from two CI uploads and waits for the verdict, with nothing in between triggered by hand.
+
+### Load test
+
+`mvn verify -Pload` runs `IngestLoadTest` on its own (the normal build skips it). It uploads two
+runs of 2,000 tests a second for a minute, over three times the planned peak of 1,200 results a
+second, while a stubbed rerun lab handles a suspect only every two seconds. It writes upload
+latency percentiles and a per-second table of the backlog to `target/load-report.txt`.
+
+One run on a laptop-class cloud container (Testcontainers Postgres 17 and Kafka 4.1):
+
+| | |
+|---|---|
+| Upload latency (120 runs of 2,000 tests) | p50 49 ms, p95 65 ms, p99 82 ms, max 326 ms, none failed |
+| Run stored → suspect recorded (relay, Kafka, analyzer) | p50 142 ms, p95 240 ms |
+| Suspects waiting for the lab | grew by one every two seconds to 31 at the end of the uploads, then drained; the last verdict came at 121 s |
+
+Upload latency didn't move while the lab's backlog grew and drained, and the outbox never had a run
+waiting longer than the next relay pass.
+
 ## Status
 
 Phase 1 (core ingest and detection), Phase 2 (the rerun lab: isolation, shuffled order, verdicts
-and polluter search) and Phase 3 (the parallel experiment and the concurrency verdict) are done.
-Phase 4 puts Kafka between ingest and processing.
+and polluter search), Phase 3 (the parallel experiment and the concurrency verdict) and Phase 4
+(Kafka between ingest and processing) are done. Phase 5 adds the Redis-backed "known flake?" lookup
+and alerts.

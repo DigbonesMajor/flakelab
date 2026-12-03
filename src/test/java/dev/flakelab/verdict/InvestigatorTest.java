@@ -3,6 +3,7 @@ package dev.flakelab.verdict;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import dev.flakelab.FixedShuffleSeeds;
+import dev.flakelab.TestInfrastructure;
 import dev.flakelab.lab.SampleRepo;
 import dev.flakelab.lab.Suspect;
 import dev.flakelab.lab.TestCase;
@@ -12,24 +13,17 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
-import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
 import org.springframework.context.annotation.Import;
-import org.testcontainers.junit.jupiter.Container;
-import org.testcontainers.junit.jupiter.Testcontainers;
-import org.testcontainers.postgresql.PostgreSQLContainer;
 
 @SpringBootTest(
     properties = {
+      "flakelab.lab.enabled=false",
       "flakelab.lab.isolation-runs=2",
       "flakelab.lab.shuffled-runs=8",
       "flakelab.lab.parallel-runs=2"
     })
-@Testcontainers
-@Import(FixedShuffleSeeds.class)
+@Import({TestInfrastructure.class, FixedShuffleSeeds.class})
 class InvestigatorTest {
-
-  @Container @ServiceConnection
-  static PostgreSQLContainer postgres = new PostgreSQLContainer("postgres:17");
 
   @TempDir static Path upstream;
 

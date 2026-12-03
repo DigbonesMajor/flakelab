@@ -15,5 +15,11 @@ services:
       timeout: 3s
       retries: 10
 
+  # one KRaft broker with the image's defaults: listens on localhost:9092
+  kafka:
+    image: apache/kafka:4.1.1
+    ports:
+      - "9092:9092"
+
 volumes:
   pgdata:
