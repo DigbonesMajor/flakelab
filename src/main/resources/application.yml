@@ -10,6 +10,13 @@ spring:
       # a big Maven build can produce a few hundred TEST-*.xml files per run
       max-file-size: 20MB
       max-request-size: 200MB
+  data:
+    redis:
+      host: localhost
+      port: 6379
+      # CI is waiting on the answer, so give up on Redis fast and ask Postgres instead
+      timeout: 100ms
+      connect-timeout: 100ms
   kafka:
     bootstrap-servers: localhost:9092
     producer:
@@ -39,3 +46,27 @@ flakelab:
     # more threads than the build machine has cores, so tests get preempted mid-way more often
     parallel-threads: 8
     experiment-time-limit: 30m
+  redis:
+    # after a Redis failure, how long to go straight to Postgres before trying Redis again
+    retry-after: 10s
+  known-flakes:
+    cache-enabled: true
+    cache-ttl: 10m
+    # a test that hasn't been flaky for this long is no longer reported as a known flake
+    forget-after: 30d
+  alerts:
+    # alert when a test has been flaky on this many commits within the window, then stay quiet
+    # about it for a window
+    flaky-commits: 3
+    window: 7d
+    send-interval: 10s
+    # across all instances
+    max-per-minute: 20
+    # a failed send waits 1, 2, 4 ... 64 minutes before its next try, about two hours in all
+    max-attempts: 8
+    retry-delay: 1m
+    # Channels are off until configured:
+    #   flakelab.alerts.slack.webhook-url: https://hooks.slack.com/services/...
+    #   flakelab.alerts.email.to: oncall@example.com,qa@example.com  (plus spring.mail.host)
+    email:
+      from: flakelab@localhost

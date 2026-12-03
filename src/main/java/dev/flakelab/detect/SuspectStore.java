@@ -8,15 +8,28 @@ import org.springframework.stereotype.Repository;
 public class SuspectStore {
 
   // The unique key makes this safe to repeat: a test already suspected on the commit isn't
-  // returned.
+  // returned, and isn't counted again in test_flakiness.
   private static final String ADD_NEW_SUSPECTS =
       """
-      insert into suspects (repo, commit_sha, class_name, test_name, found_in_run_id)
-      select repo, commit_sha, class_name, test_name, :runId
-      from flaky_tests
-      where repo = :repo and commit_sha = :commitSha
-      on conflict (repo, commit_sha, class_name, test_name) do nothing
-      returning id as suspect_id, repo, commit_sha, class_name, test_name
+      with new_suspects as (
+          insert into suspects (repo, commit_sha, class_name, test_name, found_in_run_id)
+          select repo, commit_sha, class_name, test_name, :runId
+          from flaky_tests
+          where repo = :repo and commit_sha = :commitSha
+          on conflict (repo, commit_sha, class_name, test_name) do nothing
+          returning id, repo, commit_sha, class_name, test_name, found_at
+      ), rollup as (
+          insert into test_flakiness (repo, class_name, test_name, flaky_commits,
+                                      first_flaky_at, last_flaky_at, last_flaky_commit)
+          select repo, class_name, test_name, 1, found_at, found_at, commit_sha
+          from new_suspects
+          on conflict (repo, class_name, test_name) do update
+          set flaky_commits = test_flakiness.flaky_commits + 1,
+              last_flaky_at = excluded.last_flaky_at,
+              last_flaky_commit = excluded.last_flaky_commit
+      )
+      select id as suspect_id, repo, commit_sha, class_name, test_name
+      from new_suspects
       """;
 
   private final JdbcClient jdbc;
