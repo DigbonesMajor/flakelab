@@ -19,4 +19,7 @@ flakelab:
     isolation-runs: 20
     shuffled-runs: 20
     polluter-search-runs: 20
+    parallel-runs: 20
+    # more threads than the build machine has cores, so tests get preempted mid-way more often
+    parallel-threads: 8
     experiment-time-limit: 30m

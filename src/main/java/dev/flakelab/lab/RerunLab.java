@@ -67,6 +67,26 @@ public class RerunLab {
   }
 
   /**
+   * Runs the suspect's whole class with all its tests at once, on more threads than usual, so tests
+   * that share something that isn't thread-safe get in each other's way.
+   *
+   * @return the experiment id
+   */
+  public long runParallel(Suspect suspect) {
+    return experiment(
+            suspect,
+            ExperimentKind.PARALLEL,
+            (workspace, log) ->
+                repeat(
+                    properties.parallelRuns(),
+                    log,
+                    () ->
+                        runner.runParallel(
+                            workspace, suspect.test(), properties.parallelThreads())))
+        .id();
+  }
+
+  /**
    * Narrows {@code candidates}, the tests that ran before the suspect in a failing order, down to
    * the one that breaks it. Every replay is recorded as an attempt.
    */

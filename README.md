@@ -47,21 +47,28 @@ runs experiments on it with Maven, recording every attempt in Postgres:
    seed. Failing in some orders but not others means **order-dependent**.
 3. **Polluter search.** For an order-dependent test, the tests that ran before it in every failing
    order are bisected, replaying chosen orders, until one test is left: the **polluter**.
+4. **Parallel.** If it passed alone and in every order, the whole class runs 20 times with all its
+   tests at once on 8 threads (JUnit's parallel execution). Failing only here means **concurrency**:
+   it shares something with another test that isn't thread-safe.
 
 A test that never fails within the budget is **not reproduced**, and one that fails in a pattern no
 rule explains is **inconclusive**. The latest verdict for a test is at
 `GET /api/verdicts/latest?repo=…&className=…&testName=…`.
 
 Budgets and timeouts are settings under `flakelab.lab` in `application.yml`: `isolation-runs`,
-`shuffled-runs`, `polluter-search-runs`, `experiment-time-limit` and `test-timeout`.
+`shuffled-runs`, `polluter-search-runs`, `parallel-runs`, `parallel-threads`, `experiment-time-limit`
+and `test-timeout`.
 
-`OrderDependentEndToEndTest` runs all of it against `samples/checkout-service`, a small project where
-one test changes the JVM's default locale and never restores it. It uploads a passing and a failing
-CI run, finds the flaky test, investigates it, and checks that the verdict names
-`formatsForGermanCustomers` as the polluter. The rerun tests run Maven themselves, so `mvn verify`
+`RerunLabEndToEndTest` runs all of it against `samples/checkout-service`, a small project with two
+planted bugs. In one, a test changes the JVM's default locale and never restores it; the test checks
+that the verdict names `formatsForGermanCustomers` as the polluter. In the other, the current tenant
+is kept in a static field instead of a `ThreadLocal`, so invoice tests running at the same time
+overwrite each other's tenant; the test checks that the verdict is concurrency. Each case uploads a
+passing and a failing CI run, finds the flaky test and investigates it. The rerun tests run Maven themselves, so `mvn verify`
 needs `mvn` on the path (the CI image has it) and takes a few minutes.
 
 ## Status
 
-Phase 1 (core ingest and detection) and Phase 2 (the rerun lab: isolation, shuffled order, verdicts
-and polluter search) are done. Phase 3 adds a parallel experiment and a concurrency verdict.
+Phase 1 (core ingest and detection), Phase 2 (the rerun lab: isolation, shuffled order, verdicts
+and polluter search) and Phase 3 (the parallel experiment and the concurrency verdict) are done.
+Phase 4 puts Kafka between ingest and processing.

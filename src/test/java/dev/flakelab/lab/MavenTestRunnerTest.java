@@ -16,6 +16,7 @@ class MavenTestRunnerTest {
 
   private static final String SAMPLE_TEST = "dev.example.SampleTest";
   private static final String SHARED_STATE_TEST = "dev.example.SharedStateTest";
+  private static final String RUNS_TOGETHER_TEST = "dev.example.RunsTogetherTest";
 
   @TempDir static Path projectDir;
 
@@ -105,6 +106,17 @@ class MavenTestRunnerTest {
   }
 
   @Test
+  void parallelRunStartsTheClassesTestsAtTheSameTime() {
+    TestCase suspect = new TestCase(RUNS_TOGETHER_TEST, "meetsTheOther");
+
+    Attempt parallel = runner.runParallel(workspace, suspect, 2);
+    Attempt oneAtATime = runner.runShuffled(workspace, suspect, 1);
+
+    assertThat(parallel.outcome().status()).isEqualTo(TestOutcome.Status.PASSED);
+    assertThat(oneAtATime.outcome().status()).isEqualTo(TestOutcome.Status.ERROR);
+  }
+
+  @Test
   void refusesSurefirePatternSyntaxInNames() {
     assertThatThrownBy(() -> new TestCase("dev.example.*", "passes"))
         .isInstanceOf(IllegalArgumentException.class);
@@ -115,6 +127,6 @@ class MavenTestRunnerTest {
   private static MavenTestRunner runnerWithTimeout(Duration timeout) {
     return new MavenTestRunner(
         new JunitReportParser(),
-        new LabProperties(Path.of("unused"), Duration.ZERO, timeout, 1, 1, 1, Duration.ZERO));
+        new LabProperties(Path.of("unused"), Duration.ZERO, timeout, 1, 1, 1, 1, 1, Duration.ZERO));
   }
 }

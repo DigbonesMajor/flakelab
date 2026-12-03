@@ -17,6 +17,7 @@ class VerdictConfiguration {
         List.of(
             new FailsInIsolation(MIN_ISOLATED_FAILURES),
             new FailsOnlyInSomeOrders(),
+            new FailsOnlyInParallel(),
             new NeverFailed()));
   }
 }
