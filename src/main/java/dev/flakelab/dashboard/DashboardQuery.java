@@ -13,8 +13,8 @@ public class DashboardQuery {
   private static final String REPOS = "select distinct repo from test_flakiness order by repo";
 
   // A commit counts as flaky on the day of the run that showed it, so a day can never have more
-  // flaky commits than commits. s.repo = :repo is implied by the run, but without it Postgres hashes
-  // every repo's suspects instead of reading this one's from an index.
+  // flaky commits than commits. The run already implies s.repo = :repo, but without it Postgres
+  // hashes every repo's suspects instead of reading this one's from an index.
   private static final String COMMITS =
       """
       select count(distinct r.commit_sha) as commits,
