@@ -3,6 +3,7 @@ package dev.flakelab.lab;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import dev.flakelab.TestInfrastructure;
 import dev.flakelab.polluter.SearchResult;
 import java.nio.file.Path;
 import java.time.Duration;
@@ -14,24 +15,19 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
-import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
+import org.springframework.context.annotation.Import;
 import org.springframework.jdbc.core.simple.JdbcClient;
-import org.testcontainers.junit.jupiter.Container;
-import org.testcontainers.junit.jupiter.Testcontainers;
-import org.testcontainers.postgresql.PostgreSQLContainer;
 
 @SpringBootTest(
     properties = {
+      "flakelab.lab.enabled=false",
       "flakelab.lab.isolation-runs=3",
       "flakelab.lab.shuffled-runs=6",
       "flakelab.lab.parallel-runs=2",
       "flakelab.lab.parallel-threads=2"
     })
-@Testcontainers
+@Import(TestInfrastructure.class)
 class RerunLabTest {
-
-  @Container @ServiceConnection
-  static PostgreSQLContainer postgres = new PostgreSQLContainer("postgres:17");
 
   private static final String SHARED_STATE_TEST = "dev.example.SharedStateTest";
 

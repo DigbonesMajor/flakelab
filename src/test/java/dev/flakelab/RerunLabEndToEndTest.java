@@ -1,52 +1,42 @@
 package dev.flakelab;
 
-import static org.assertj.core.api.Assertions.assertThat;
+import static org.awaitility.Awaitility.await;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-import dev.flakelab.detect.FlakyTest;
-import dev.flakelab.detect.FlakyTestQuery;
 import dev.flakelab.lab.SampleRepo;
-import dev.flakelab.lab.Suspect;
-import dev.flakelab.lab.TestCase;
-import dev.flakelab.verdict.Investigator;
 import java.nio.file.Path;
-import java.util.List;
+import java.time.Duration;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
-import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.context.annotation.Import;
 import org.springframework.mock.web.MockMultipartFile;
+import org.springframework.test.context.DynamicPropertyRegistry;
+import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
-import org.testcontainers.junit.jupiter.Container;
-import org.testcontainers.junit.jupiter.Testcontainers;
-import org.testcontainers.postgresql.PostgreSQLContainer;
 
 /**
- * The whole rerun lab on a real project, samples/checkout-service, which has two planted bugs: a
+ * The whole pipeline on a real project, samples/checkout-service, which has two planted bugs: a
  * test that changes the JVM's default locale and never restores it, and a tenant held in a static
- * field where each thread needs its own.
+ * field where each thread needs its own. Nothing but CI uploads starts an investigation.
  */
 @SpringBootTest(
     properties = {
+      "flakelab.lab.workers=1",
       "flakelab.lab.isolation-runs=3",
       "flakelab.lab.shuffled-runs=8",
       "flakelab.lab.parallel-runs=4"
     })
 @AutoConfigureMockMvc
-@Testcontainers
-@Import(FixedShuffleSeeds.class)
+@Import({TestInfrastructure.class, FixedShuffleSeeds.class})
 class RerunLabEndToEndTest {
-
-  @Container @ServiceConnection
-  static PostgreSQLContainer postgres = new PostgreSQLContainer("postgres:17");
 
   private static final String REPO = "example/checkout-service";
   private static final String PRICE_TEST = "dev.example.checkout.PriceFormatterTest";
@@ -57,12 +47,15 @@ class RerunLabEndToEndTest {
   private static String commitSha;
 
   @Autowired MockMvc mvc;
-  @Autowired FlakyTestQuery flakyTests;
-  @Autowired Investigator investigator;
 
   @BeforeAll
   static void commitSampleProject() throws Exception {
-    commitSha = SampleRepo.createIn(upstream, Path.of("samples/checkout-service"));
+    commitSha = SampleRepo.createIn(upstream.resolve(REPO), Path.of("samples/checkout-service"));
+  }
+
+  @DynamicPropertySource
+  static void cloneFromTheSampleRepo(DynamicPropertyRegistry registry) {
+    registry.add("flakelab.lab.repo-url-template", () -> upstream.toUri() + "{repo}");
   }
 
   @Test
@@ -88,10 +81,7 @@ class RerunLabEndToEndTest {
         </testsuite>
         """);
 
-    investigateTheFlakyTestIn(PRICE_TEST);
-
-    latestVerdict(PRICE_TEST, "formatsThousands")
-        .andExpect(status().isOk())
+    awaitVerdict(PRICE_TEST, "formatsThousands")
         .andExpect(jsonPath("$.kind").value("ORDER_DEPENDENT"))
         .andExpect(jsonPath("$.polluter").value("formatsForGermanCustomers"));
   }
@@ -119,10 +109,7 @@ class RerunLabEndToEndTest {
         </testsuite>
         """);
 
-    investigateTheFlakyTestIn(INVOICE_TEST);
-
-    latestVerdict(INVOICE_TEST, "numbersAMonthOfAcmeInvoices")
-        .andExpect(status().isOk())
+    awaitVerdict(INVOICE_TEST, "numbersAMonthOfAcmeInvoices")
         .andExpect(jsonPath("$.kind").value("CONCURRENCY"))
         .andExpect(jsonPath("$.attempts").value(3 + 8 + 4));
   }
@@ -132,21 +119,13 @@ class RerunLabEndToEndTest {
     latestVerdict(PRICE_TEST, "neverInvestigated").andExpect(status().isNotFound());
   }
 
-  private void investigateTheFlakyTestIn(String className) {
-    List<FlakyTest> flaky =
-        flakyTests.findFlakyTests(REPO).stream()
-            .filter(test -> test.className().equals(className))
-            .toList();
-    assertThat(flaky).hasSize(1);
-
-    FlakyTest found = flaky.getFirst();
-    assertThat(found.commitSha()).isEqualTo(commitSha);
-    investigator.investigate(
-        new Suspect(
-            REPO,
-            upstream.toUri().toString(),
-            found.commitSha(),
-            new TestCase(found.className(), found.testName())));
+  private ResultActions awaitVerdict(String className, String testName) {
+    return await()
+        .atMost(Duration.ofMinutes(5))
+        .pollInterval(Duration.ofSeconds(1))
+        .until(
+            () -> latestVerdict(className, testName),
+            verdict -> verdict.andReturn().getResponse().getStatus() == 200);
   }
 
   private ResultActions latestVerdict(String className, String testName) throws Exception {
