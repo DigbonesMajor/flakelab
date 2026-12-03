@@ -14,15 +14,25 @@ public class VerdictStore {
 
   private static final String INSERT_VERDICT =
       """
-      insert into verdicts (repo, commit_sha, class_name, test_name, kind,
-                            failed_attempts, attempts, failing_seeds, candidate_polluters, reason,
-                            polluter, isolation_experiment_id, shuffled_experiment_id,
-                            polluter_search_experiment_id, parallel_experiment_id)
-      values (:repo, :commitSha, :className, :testName, :kind,
-              :failedAttempts, :attempts, :failingSeeds, :candidatePolluters, :reason,
-              :polluter, :isolationExperimentId, :shuffledExperimentId,
-              :polluterSearchExperimentId, :parallelExperimentId)
-      returning id
+      with saved as (
+          insert into verdicts (repo, commit_sha, class_name, test_name, kind,
+                                failed_attempts, attempts, failing_seeds, candidate_polluters,
+                                reason, polluter, isolation_experiment_id, shuffled_experiment_id,
+                                polluter_search_experiment_id, parallel_experiment_id)
+          values (:repo, :commitSha, :className, :testName, :kind,
+                  :failedAttempts, :attempts, :failingSeeds, :candidatePolluters,
+                  :reason, :polluter, :isolationExperimentId, :shuffledExperimentId,
+                  :polluterSearchExperimentId, :parallelExperimentId)
+          returning id, repo, class_name, test_name, kind
+      ), rollup as (
+          update test_flakiness f
+          set latest_verdict = saved.kind
+          from saved
+          where f.repo = saved.repo
+            and f.class_name = saved.class_name
+            and f.test_name = saved.test_name
+      )
+      select id from saved
       """;
 
   private static final String SELECT_LATEST =

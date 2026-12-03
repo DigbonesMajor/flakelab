@@ -13,11 +13,13 @@ import dev.flakelab.lab.Suspect;
 import dev.flakelab.lab.TestCase;
 import java.time.Duration;
 import org.junit.jupiter.api.Test;
+import org.springframework.context.ApplicationEventPublisher;
 
 class RerunWorkerTest {
 
   private final Investigator investigator = mock();
   private final SuspectStore suspects = mock();
+  private final ApplicationEventPublisher changes = mock();
   private final LabProperties lab =
       new LabProperties(
           null,
@@ -31,7 +33,7 @@ class RerunWorkerTest {
           Duration.ofMinutes(30));
 
   private final RerunWorker worker =
-      new RerunWorker(investigator, suspects, lab, "https://git.example.com/{repo}.git");
+      new RerunWorker(investigator, suspects, lab, changes, "https://git.example.com/{repo}.git");
 
   private final SuspectFound found =
       new SuspectFound(7, "acme/payments", "9f2c1e7", "dev.example.CheckoutTest", "loadsCart");
