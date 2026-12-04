@@ -23,7 +23,7 @@ public class TestInfrastructure {
   @Bean
   @ServiceConnection
   KafkaContainer kafka() {
-    return new KafkaContainer("apache/kafka-native:4.1.1");
+    return new KafkaContainer("apache/kafka-native:4.1.1").withStartupAttempts(3);
   }
 
   @Bean
