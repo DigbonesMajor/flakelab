@@ -200,9 +200,34 @@ count of commits hit is what a team feels.
 `DashboardTest` covers the endpoints. On 900,000 runs (200 repositories, 90 days) every query takes
 under 4 ms with Postgres alone, so the dashboard isn't cached.
 
+## Running on Kubernetes
+
+The same jar runs in three roles, picked by Spring profile, so each can scale on its own:
+
+| Deployment | Profile | Does | Scales |
+|---|---|---|---|
+| `flakelab-api` | `api` | uploads, lookups, dashboard, run relay, alert sender | 2 replicas |
+| `flakelab-analyzer` | `analyzer` | turns run events into suspects | 2 replicas |
+| `flakelab-lab` | `lab` | one investigation per pod (image with Maven and git) | 0 to 12, by Kafka lag (KEDA) |
+
+With no profile, one process does everything, as before. To try it on kind:
+
+```sh
+docker build --target app -t flakelab:dev .
+docker build --target lab -t flakelab-lab:dev .
+kind create cluster && kind load docker-image flakelab:dev flakelab-lab:dev
+helm install keda kedacore/keda --namespace keda --create-namespace
+kubectl apply -k deploy/k8s/local
+```
+
+`deploy/k8s/base` has the three deployments and the KEDA ScaledObject; `deploy/k8s/local` adds
+single-node Postgres, Kafka and Redis. The `kubernetes` CI job does the above and runs
+`deploy/k8s/smoke-test.sh`: the idle lab goes to zero pods, a flaky upload is analyzed, and KEDA
+starts a lab pod for it.
+
 ## Status
 
-Phases 1 to 6 are done: core ingest and detection, the rerun lab (isolation, shuffled order,
+Phases 1 to 7 are done: core ingest and detection, the rerun lab (isolation, shuffled order,
 verdicts and polluter search), the parallel experiment and the concurrency verdict, Kafka between
-ingest and processing, the known-flake lookup with Redis and alerts, and the dashboard. Phase 7,
-separate Kubernetes deployments scaled by Kafka lag, is optional.
+ingest and processing, the known-flake lookup with Redis and alerts, the dashboard, and separate
+Kubernetes deployments with the rerun lab scaled by Kafka lag.

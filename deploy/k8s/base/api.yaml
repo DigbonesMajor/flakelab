@@ -1,0 +1,95 @@
+# Uploads, the known-flake lookup and the dashboard. Also relays stored runs to Kafka and sends
+# alerts: both lock rows with skip locked, so every replica can run them.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: flakelab-api
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: flakelab-api
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: flakelab-api
+    spec:
+      enableServiceLinks: false
+      securityContext:
+        runAsNonRoot: true
+      containers:
+        - name: api
+          image: flakelab
+          env:
+            - name: SPRING_PROFILES_ACTIVE
+              value: api
+            - name: SPRING_DATASOURCE_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: flakelab-db
+                  key: password
+          envFrom:
+            - configMapRef:
+                name: flakelab
+          ports:
+            - name: http
+              containerPort: 8080
+            - name: management
+              containerPort: 8081
+          startupProbe:
+            httpGet:
+              path: /actuator/health/liveness
+              port: management
+            periodSeconds: 5
+            failureThreshold: 30
+          livenessProbe:
+            httpGet:
+              path: /actuator/health/liveness
+              port: management
+          readinessProbe:
+            httpGet:
+              path: /actuator/health/readiness
+              port: management
+            periodSeconds: 5
+          lifecycle:
+            # endpoints are removed from the Service asynchronously; keep serving until they are
+            preStop:
+              sleep:
+                seconds: 5
+          resources:
+            requests:
+              cpu: 500m
+              memory: 768Mi
+            limits:
+              memory: 1Gi
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: tmp
+          emptyDir: {}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: flakelab-api
+spec:
+  selector:
+    app.kubernetes.io/name: flakelab-api
+  ports:
+    - name: http
+      port: 80
+      targetPort: http
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: flakelab-api
+spec:
+  minAvailable: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: flakelab-api

@@ -1,0 +1,60 @@
+# Everything on one cluster, for kind or minikube: single-node Postgres, Kafka and Redis with no
+# persistence or replication. Production points base/config.yaml at managed services instead.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+namespace: flakelab
+
+resources:
+  - namespace.yaml
+  - ../base
+  - postgres.yaml
+  - kafka.yaml
+  - redis.yaml
+
+secretGenerator:
+  - name: flakelab-db
+    literals:
+      - password=flakelab
+
+images:
+  - name: flakelab
+    newName: flakelab
+    newTag: dev
+  - name: flakelab-lab
+    newName: flakelab-lab
+    newTag: dev
+
+patches:
+  - target:
+      kind: ConfigMap
+      name: flakelab
+    patch: |-
+      - op: replace
+        path: /data/SPRING_KAFKA_BOOTSTRAP_SERVERS
+        value: kafka.flakelab.svc.cluster.local:9092
+  # a laptop doesn't have 2 CPUs and 3 GiB to spare for every lab pod
+  - target:
+      kind: Deployment
+      name: flakelab-lab
+    patch: |-
+      - op: replace
+        path: /spec/template/spec/containers/0/resources
+        value:
+          requests:
+            cpu: 250m
+            memory: 768Mi
+          limits:
+            memory: 1536Mi
+  - target:
+      kind: Deployment
+      name: flakelab-(api|analyzer)
+    patch: |-
+      - op: replace
+        path: /spec/replicas
+        value: 1
+      - op: replace
+        path: /spec/template/spec/containers/0/resources/requests
+        value:
+          cpu: 100m
+          memory: 512Mi

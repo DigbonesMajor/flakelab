@@ -30,7 +30,11 @@ flakelab:
     # the most consumers of one group that can share a topic; rerun workers are the ones that need it
     partitions: 12
   ingest:
+    # publishes stored runs to Kafka; safe on any number of instances (skip locked)
+    relay-enabled: true
     publish-interval: 200ms
+  analyzer:
+    enabled: true
   lab:
     enabled: true
     workers: 2
@@ -55,6 +59,7 @@ flakelab:
     # a test that hasn't been flaky for this long is no longer reported as a known flake
     forget-after: 30d
   alerts:
+    sender-enabled: true
     # alert when a test has been flaky on this many commits within the window, then stay quiet
     # about it for a window
     flaky-commits: 3
@@ -70,3 +75,53 @@ flakelab:
     #   flakelab.alerts.email.to: oncall@example.com,qa@example.com  (plus spring.mail.host)
     email:
       from: flakelab@localhost
+
+# One image, three roles. Locally a single process does everything; on Kubernetes each Deployment
+# turns on one role (see deploy/k8s), so the rerun lab can scale on its own.
+---
+spring:
+  config:
+    activate:
+      on-profile: api
+  datasource:
+    hikari:
+      maximum-pool-size: 10
+flakelab:
+  analyzer:
+    enabled: false
+  lab:
+    enabled: false
+---
+spring:
+  config:
+    activate:
+      on-profile: analyzer
+  datasource:
+    hikari:
+      maximum-pool-size: 4
+flakelab:
+  ingest:
+    relay-enabled: false
+  alerts:
+    sender-enabled: false
+  lab:
+    enabled: false
+---
+spring:
+  config:
+    activate:
+      on-profile: lab
+  datasource:
+    hikari:
+      # the lab writes a row after each attempt and holds no connection while a test runs
+      maximum-pool-size: 2
+flakelab:
+  ingest:
+    relay-enabled: false
+  alerts:
+    sender-enabled: false
+  analyzer:
+    enabled: false
+  lab:
+    # one investigation per pod: pods are what Kubernetes scales, and each one gets its own CPUs
+    workers: 1

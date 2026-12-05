@@ -16,3 +16,42 @@ jobs:
           java-version: 21
           cache: maven
       - run: mvn -B verify
+
+  # Deploys the images to a throwaway kind cluster with KEDA and runs deploy/k8s/smoke-test.sh.
+  kubernetes:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build images
+        run: |
+          docker build --target app -t flakelab:dev .
+          docker build --target lab -t flakelab-lab:dev .
+      - uses: helm/kind-action@v1
+        with:
+          cluster_name: flakelab
+      - name: Load images and install KEDA
+        run: |
+          kind load docker-image flakelab:dev flakelab-lab:dev --name flakelab
+          helm repo add kedacore https://kedacore.github.io/charts
+          helm install keda kedacore/keda --version 2.17.2 --namespace keda --create-namespace --wait
+      - name: Deploy
+        run: |
+          kubectl apply -k deploy/k8s/local
+          kubectl config set-context --current --namespace flakelab
+          kubectl rollout status deployment/postgres deployment/kafka deployment/redis --timeout 3m
+          kubectl rollout status deployment/flakelab-api deployment/flakelab-analyzer --timeout 5m
+      - name: Smoke test
+        run: |
+          kubectl port-forward svc/flakelab-api 8080:80 &
+          sleep 3
+          deploy/k8s/smoke-test.sh
+      - name: Show state on failure
+        if: failure()
+        run: |
+          kubectl -n flakelab get all,scaledobject,hpa
+          kubectl -n flakelab describe scaledobject flakelab-lab
+          kubectl -n keda logs deployment/keda-operator --tail 60 || true
+          kubectl -n flakelab describe pods | tail -n 100
+          kubectl -n flakelab logs deployment/flakelab-api --tail 100 || true
+          kubectl -n flakelab logs deployment/flakelab-analyzer --tail 100 || true
+          kubectl -n flakelab logs deployment/flakelab-lab --tail 100 || true

@@ -37,7 +37,11 @@ class Analyzer {
   // The events are sent before the insert commits. If a send fails, the insert rolls back and the
   // run is retried; if the commit fails after the sends, the run is retried and the rerun lab sees
   // the suspect twice, which it already allows for.
-  @KafkaListener(id = "analyzer", topics = RunReceived.TOPIC, groupId = "flakelab-analyzer")
+  @KafkaListener(
+      id = "analyzer",
+      topics = RunReceived.TOPIC,
+      groupId = "flakelab-analyzer",
+      autoStartup = "${flakelab.analyzer.enabled}")
   @Transactional
   public void analyze(RunReceived run) {
     List<SuspectFound> found = suspects.addNewSuspects(run.runId(), run.repo(), run.commitSha());
