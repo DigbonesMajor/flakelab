@@ -174,9 +174,35 @@ At this scale Redis doesn't make the lookup faster: a primary-key read from a sm
 well under a millisecond in Postgres too, and most of the 1 ms is HTTP and Spring. What Redis does
 is take five in six lookups off Postgres, which is the one dependency everything else needs.
 
+## Dashboard
+
+Open `http://localhost:8080/` for the worst offenders in a repository: how many commits a flaky test
+hit, the share per day, why the tests are flaky (their latest verdict), and the flakiest tests with
+the polluter when the lab found one. Click a test for every commit it was flaky on.
+
+The page is plain HTML and JavaScript served by the app, with no build step and nothing loaded from
+a CDN, so it works on a network with no internet access. It reads these endpoints, which take
+`repo` and `days` (1 to 90, default 30):
+
+| Endpoint | Answers |
+|---|---|
+| `GET /api/dashboard/repos` | Repositories with at least one flaky test |
+| `GET /api/dashboard/summary` | Commits built, commits hit by a flaky test, flaky tests by latest verdict |
+| `GET /api/dashboard/trend` | The same commit counts for every UTC day in the window, zeros included |
+| `GET /api/dashboard/flakiest` | Tests ranked by flaky commits in the window (`limit`, default 20) |
+| `GET /api/dashboard/history` | Every commit one test was flaky on, newest first, with that commit's verdict |
+
+A window of N days is today and the N - 1 days before it in UTC, the same for every endpoint, so
+the summary and the daily trend add up. Tests are ranked by how many commits they were flaky on
+inside the window, not by a failure rate: a rate needs a count of every run of every test, and the
+count of commits hit is what a team feels.
+
+`DashboardTest` covers the endpoints. On 900,000 runs (200 repositories, 90 days) every query takes
+under 4 ms with Postgres alone, so the dashboard isn't cached.
+
 ## Status
 
-Phase 1 (core ingest and detection), Phase 2 (the rerun lab: isolation, shuffled order, verdicts
-and polluter search), Phase 3 (the parallel experiment and the concurrency verdict), Phase 4 (Kafka
-between ingest and processing) and Phase 5 (the known-flake lookup with Redis, and alerts) are done.
-Phase 6, a dashboard on top of the `test_flakiness` rollup, is next.
+Phases 1 to 6 are done: core ingest and detection, the rerun lab (isolation, shuffled order,
+verdicts and polluter search), the parallel experiment and the concurrency verdict, Kafka between
+ingest and processing, the known-flake lookup with Redis and alerts, and the dashboard. Phase 7,
+separate Kubernetes deployments scaled by Kafka lag, is optional.

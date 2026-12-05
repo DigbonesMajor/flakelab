@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>FlakeLab</title>
+  <link rel="stylesheet" href="dashboard.css">
+</head>
+<body>
+<header>
+  <h1>FlakeLab</h1>
+  <form id="filters">
+    <label>Repository <select id="repo"></select></label>
+    <label>Window
+      <select id="days">
+        <option value="7">Last 7 days</option>
+        <option value="30" selected>Last 30 days</option>
+        <option value="90">Last 90 days</option>
+      </select>
+    </label>
+  </form>
+</header>
+
+<main>
+  <p id="empty" hidden>No flaky tests yet. Once CI uploads two runs of the same commit with different
+    outcomes, the test shows up here.</p>
+
+  <section class="tiles">
+    <div class="tile"><span class="label">Commits built</span><span id="commits" class="value">–</span></div>
+    <div class="tile"><span class="label">Hit by a flaky test</span><span id="flaky-commits" class="value">–</span></div>
+    <div class="tile"><span class="label">Flaky tests</span><span id="flaky-tests" class="value">–</span></div>
+  </section>
+
+  <section class="panels">
+    <figure class="panel">
+      <figcaption>Commits hit by a flaky test, per day (UTC)</figcaption>
+      <div class="chart"><svg id="trend" role="img" aria-label="Share of commits hit by a flaky test per day"></svg></div>
+      <div id="tooltip" class="tooltip" hidden></div>
+    </figure>
+    <figure class="panel">
+      <figcaption>Why they are flaky (latest verdict)</figcaption>
+      <ul id="causes" class="causes"></ul>
+    </figure>
+  </section>
+
+  <section class="panel">
+    <h2>Flakiest tests</h2>
+    <div class="table-scroll">
+      <table>
+        <thead>
+        <tr>
+          <th>Test</th>
+          <th class="num">Flaky commits<br><small>in window</small></th>
+          <th class="num">All time</th>
+          <th>Last flaky</th>
+          <th>Verdict</th>
+          <th>Polluter</th>
+        </tr>
+        </thead>
+        <tbody id="flakiest"></tbody>
+      </table>
+    </div>
+  </section>
+
+  <section id="history-panel" class="panel" hidden>
+    <h2>Commits where <code id="history-test"></code> was flaky</h2>
+    <div class="table-scroll">
+      <table>
+        <thead><tr><th>Commit</th><th>Found</th><th>Verdict</th><th>Polluter</th></tr></thead>
+        <tbody id="history"></tbody>
+      </table>
+    </div>
+  </section>
+</main>
+<script src="dashboard.js"></script>
+</body>
+</html>
