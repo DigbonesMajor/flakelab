@@ -3,6 +3,7 @@ package dev.flakelab.ingest;
 import dev.flakelab.events.EventPublisher;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnBooleanProperty;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
@@ -14,6 +15,7 @@ import org.springframework.transaction.support.TransactionTemplate;
  * catches up.
  */
 @Component
+@ConditionalOnBooleanProperty("flakelab.ingest.relay-enabled")
 class RunRelay {
 
   // skip locked lets a second instance take the next batch instead of waiting for this one

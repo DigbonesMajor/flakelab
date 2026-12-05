@@ -1,0 +1,13 @@
+# Where the backing services are. An overlay points these at the real ones; the password comes
+# from the flakelab-db Secret, which the overlay provides.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: flakelab
+data:
+  SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/flakelab?reWriteBatchedInserts=true
+  SPRING_DATASOURCE_USERNAME: flakelab
+  SPRING_KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+  SPRING_DATA_REDIS_HOST: redis
+  # probes on their own port, so the Service never exposes actuator
+  MANAGEMENT_SERVER_PORT: "8081"

@@ -1,0 +1,119 @@
+# The rerun lab. Each pod runs one investigation at a time (the lab profile sets one worker), and
+# KEDA sets the number of pods from the lag of its Kafka consumer group: none while there is
+# nothing to investigate, up to one per partition of flakelab.suspects when there is.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: flakelab-lab
+spec:
+  # no replicas: the autoscaler owns that number, and an apply mustn't reset it
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: flakelab-lab
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: flakelab-lab
+    spec:
+      enableServiceLinks: false
+      securityContext:
+        runAsNonRoot: true
+      # An investigation stopped here isn't lost: its offset isn't committed and the suspect isn't
+      # marked investigated, so another pod starts it again. This only bounds how long a pod being
+      # scaled away gets to finish the experiment it's in.
+      terminationGracePeriodSeconds: 60
+      containers:
+        - name: lab
+          image: flakelab-lab
+          env:
+            - name: SPRING_PROFILES_ACTIVE
+              value: lab
+            - name: SPRING_DATASOURCE_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: flakelab-db
+                  key: password
+            - name: FLAKELAB_LAB_WORKSPACE_ROOT
+              value: /workspace
+          envFrom:
+            - configMapRef:
+                name: flakelab
+          ports:
+            - name: management
+              containerPort: 8081
+          startupProbe:
+            httpGet:
+              path: /actuator/health/liveness
+              port: management
+            periodSeconds: 5
+            failureThreshold: 30
+          livenessProbe:
+            httpGet:
+              path: /actuator/health/liveness
+              port: management
+          resources:
+            # the lab runs the investigated project's Maven build, with parallel test threads
+            requests:
+              cpu: "2"
+              memory: 3Gi
+            limits:
+              memory: 4Gi
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+          volumeMounts:
+            - name: workspace
+              mountPath: /workspace
+            - name: maven-repository
+              mountPath: /home/flakelab/.m2
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: workspace
+          emptyDir:
+            sizeLimit: 10Gi
+        # downloaded once per pod; a shared Maven proxy in the cluster would save even that
+        - name: maven-repository
+          emptyDir:
+            sizeLimit: 5Gi
+        - name: tmp
+          emptyDir: {}
+---
+apiVersion: keda.sh/v1alpha1
+kind: ScaledObject
+metadata:
+  name: flakelab-lab
+spec:
+  scaleTargetRef:
+    name: flakelab-lab
+  minReplicaCount: 0
+  maxReplicaCount: 12
+  pollingInterval: 15
+  # how long the lag must stay at zero before the last pod goes
+  cooldownPeriod: 600
+  advanced:
+    horizontalPodAutoscalerConfig:
+      behavior:
+        scaleUp:
+          stabilizationWindowSeconds: 0
+        # Kubernetes picks which pod to remove, and it may be one in the middle of an
+        # investigation, so remove pods slowly and only after the lag has stayed down.
+        scaleDown:
+          stabilizationWindowSeconds: 900
+          policies:
+            - type: Pods
+              value: 1
+              periodSeconds: 300
+  triggers:
+    - type: kafka
+      metadata:
+        bootstrapServersFromEnv: SPRING_KAFKA_BOOTSTRAP_SERVERS
+        consumerGroup: flakelab-rerun-lab
+        topic: flakelab.suspects
+        # one suspect waiting or in progress per pod; an offset is committed only once its
+        # investigation is done, so a suspect being investigated still counts as lag
+        lagThreshold: "1"
+        activationLagThreshold: "0"
+        offsetResetPolicy: earliest
+        # a pod for a partition with nothing waiting would sit idle
+        limitToPartitionsWithLag: "true"

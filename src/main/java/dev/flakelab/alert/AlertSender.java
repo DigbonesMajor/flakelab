@@ -3,6 +3,7 @@ package dev.flakelab.alert;
 import java.util.List;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnBooleanProperty;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -12,6 +13,7 @@ import org.springframework.transaction.support.TransactionTemplate;
  * and sent from here, so a Slack outage never holds up analysis and an alert is never lost.
  */
 @Component
+@ConditionalOnBooleanProperty("flakelab.alerts.sender-enabled")
 class AlertSender {
 
   private static final Logger log = LoggerFactory.getLogger(AlertSender.class);
