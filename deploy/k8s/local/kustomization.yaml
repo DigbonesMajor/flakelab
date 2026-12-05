@@ -26,6 +26,13 @@ images:
     newTag: dev
 
 patches:
+  - target:
+      kind: ConfigMap
+      name: flakelab
+    patch: |-
+      - op: replace
+        path: /data/SPRING_KAFKA_BOOTSTRAP_SERVERS
+        value: kafka.flakelab.svc.cluster.local:9092
   # a laptop doesn't have 2 CPUs and 3 GiB to spare for every lab pod
   - target:
       kind: Deployment

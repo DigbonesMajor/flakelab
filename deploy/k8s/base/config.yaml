@@ -1,5 +1,6 @@
 # Where the backing services are. An overlay points these at the real ones; the password comes
-# from the flakelab-db Secret, which the overlay provides.
+# from the flakelab-db Secret, which the overlay provides. The Kafka address must resolve from any
+# namespace: KEDA reads it from here but connects from its own namespace.
 apiVersion: v1
 kind: ConfigMap
 metadata:
