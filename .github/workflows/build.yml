@@ -49,6 +49,8 @@ jobs:
         if: failure()
         run: |
           kubectl -n flakelab get all,scaledobject,hpa
+          kubectl -n flakelab describe scaledobject flakelab-lab
+          kubectl -n keda logs deployment/keda-operator --tail 60 || true
           kubectl -n flakelab describe pods | tail -n 100
           kubectl -n flakelab logs deployment/flakelab-api --tail 100 || true
           kubectl -n flakelab logs deployment/flakelab-analyzer --tail 100 || true
